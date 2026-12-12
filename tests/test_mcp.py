@@ -37,6 +37,8 @@ class Server(unittest.IsolatedAsyncioTestCase):
             resource = (await session.read_resource(uri)).contents[0]
             self.assertIn("ui/update-model-context", resource.text)
             self.assertIn("高亮选中", resource.text)
+            self.assertIn("Highlight Selected", resource.text)
+            self.assertIn('id="language"', resource.text)
             self.assertIn("var BlenderVisual", resource.text)
             self.assertEqual(resource.mimeType, "text/html;profile=mcp-app")
             if os.getenv("LIVE_BLENDER"):

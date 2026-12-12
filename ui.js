@@ -1,5 +1,135 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
+const translations = new Map([
+  ["三视图 · Blender Visual", "Orthographic Views · Blender Visual"],
+  ["三视图", "Ortho Views"],
+  ["重新读取 Blender 场景", "Reload the Blender scene"],
+  ["刷新", "Refresh"],
+  ["顶视图", "Top view"],
+  ["正视图", "Front view"],
+  ["右视图", "Right view"],
+  ["顶视", "Top"],
+  ["正视", "Front"],
+  ["右视", "Right"],
+  ["折叠全部集合", "Collapse all collections"],
+  ["展开全部集合", "Expand all collections"],
+  ["搜索集合或对象", "Search collections or objects"],
+  ["搜索", "Search"],
+  ["恢复全部可见组件和默认取景", "Restore visibility and framing"],
+  ["全部", "All"],
+  ["隔离选中", "Isolate Selected"],
+  ["高亮选中", "Highlight Selected"],
+  ["场景层级", "Scene hierarchy"],
+  ["局部标记", "Annotations"],
+  ["清空", "Clear"],
+  [
+    "单击拾取，拖框多选，Shift 加选，Ctrl 减选",
+    "Click to pick, drag to box select, Shift to add, Ctrl to subtract",
+  ],
+  ["拾取", "Select"],
+  ["绘制局部批注框", "Draw an annotation box"],
+  ["框注", "Box"],
+  ["标点", "Pin"],
+  ["缩小", "Zoom out"],
+  ["恢复比例", "Reset zoom"],
+  ["放大", "Zoom in"],
+  ["复制审阅引用", "Copy reference"],
+  ["附加到对话", "Attach to chat"],
+  [
+    "单击选中 · 拖框多选 · Shift 加选 · Ctrl 减选 · 滚轮缩放 · 右键平移 · F 定位选中",
+    "Click to select · Drag to box select · Shift add · Ctrl subtract · Scroll to zoom · Right-drag to pan · F to frame",
+  ],
+  ["宿主响应超时", "Host timed out"],
+  ["Blender 请求失败", "Blender request failed"],
+  ["网格图层尺寸异常", "Invalid mesh layer size"],
+  [" · 仅显示场景信息", " · Scene info only"],
+  ["隐藏 ", "Hide "],
+  ["显示 ", "Show "],
+  ["无匹配项", "No matches"],
+  ["补充设计意图", "Describe the change"],
+  ["删除标记", "Remove annotation"],
+  ["正在读取 Blender…", "Reading Blender scene…"],
+  ["未保存", "Unsaved"],
+  [
+    "截图版本已变，已清除旧标记",
+    "Scene changed. Previous annotations cleared.",
+  ],
+  ["放大此视图", "Maximize view"],
+  ["恢复三视图", "Restore all views"],
+  ["每次最多 24 个标记", "Up to 24 annotations per review"],
+  ["正在核对截图版本…", "Checking snapshot…"],
+  [
+    "请用 Blender Visual 的 read_review 读取审阅 ",
+    "Use Blender Visual’s read_review to open review ",
+  ],
+  ["已附加至下一条消息 · ", "Attached to the next message · "],
+  ["已复制，请粘贴到 Codex · ", "Copied. Paste into Codex · "],
+  ["本地审阅", "Local review"],
+  ["图像预览", "Image preview"],
+  [
+    "截图已过期，请刷新并重新标记",
+    "Snapshot expired. Refresh and annotate again.",
+  ],
+  ["组件几何已过期，请刷新", "Geometry changed. Refresh the views."],
+  [
+    "范围内没有可见几何体，请重置范围或检查视图层",
+    "No visible geometry. Reset the scope or check the view layer.",
+  ],
+  [
+    "对象或集合已不可用，请重置范围",
+    "Object or collection unavailable. Reset the scope.",
+  ],
+  ["对象数量超过 65535", "More than 65,535 objects"],
+  ["无效的审阅编号", "Invalid review ID"],
+  ["Blender 连接中断", "Blender disconnected"],
+  ["Blender 响应过大", "Blender response too large"],
+  ["Blender 执行失败", "Blender execution failed"],
+  ["坐标需要在 0–1 之间", "Coordinates must be between 0 and 1"],
+  [
+    "Blender 未返回采集结果，请检查插件连接和控制台日志",
+    "No capture returned. Check the Blender connection and console.",
+  ],
+  ["无效的组件请求", "Invalid component request"],
+  ["无效的显示模式或尺寸", "Invalid display mode or size"],
+  ["请使用启动时提供的完整链接", "Use the complete viewer URL from startup"],
+  ["无效的请求长度", "Invalid request length"],
+]);
+let english = !navigator.language.toLowerCase().startsWith("zh");
+const languageKey = "blender-visual.language";
+try {
+  const saved = localStorage.getItem(languageKey);
+  if (saved) english = saved === "en";
+} catch {
+  // Embedded hosts may block storage. Keep the choice for this session.
+}
+const t = (key) => (english ? (translations.get(key) ?? key) : key);
+
+// Bind only the initial template. Scene names and user notes are never translated.
+const labels = [];
+for (const el of document.querySelectorAll(
+  "title, header *, main *, footer *, section, aside *",
+)) {
+  for (const node of el.childNodes) {
+    if (node.nodeType !== Node.TEXT_NODE) continue;
+    const original = node.data,
+      key = original.trim();
+    if (translations.has(key))
+      labels.push(() => {
+        node.data = original.replace(key, t(key));
+      });
+  }
+  for (const attr of ["title", "placeholder", "aria-label"]) {
+    const key = el.getAttribute(attr);
+    if (translations.has(key)) labels.push(() => el.setAttribute(attr, t(key)));
+  }
+}
+function localizeTemplate() {
+  document.documentElement.lang = english ? "en" : "zh-CN";
+  $("language").textContent = english ? "中文" : "EN";
+  $("language").title = english ? "切换到中文" : "Switch to English";
+  labels.forEach((apply) => apply());
+}
+localizeTemplate();
 const views = {
   top: ["顶视", "X Y"],
   front: ["正视", "X Z"],
@@ -27,8 +157,20 @@ const frames = {},
   pan = {};
 const hint =
   "单击选中 · 拖框多选 · Shift 加选 · Ctrl 减选 · 滚轮缩放 · 右键平移 · F 定位选中";
-function status(text, error = false) {
-  $("info").textContent = text;
+let lastStatus = { text: hint, error: false };
+function status(text, error = false, suffix = "") {
+  lastStatus = { text, error, suffix };
+  let message = t(text);
+  if (english && error && message === text) {
+    // MCP may wrap a Blender error in a tool-specific prefix.
+    for (const [source, target] of translations) {
+      if (source.length >= 6 && text.includes(source)) {
+        message = text.replace(source, target);
+        break;
+      }
+    }
+  }
+  $("info").textContent = message + suffix;
   $("info").classList.toggle("error", error);
 }
 function notify(method, params = {}) {
@@ -39,7 +181,7 @@ function rpc(method, params) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(Error("宿主响应超时"));
+      reject(Error(t("宿主响应超时")));
     }, 50000);
     pending.set(id, (reply) => {
       clearTimeout(timer);
@@ -65,7 +207,7 @@ async function call(name, args = {}) {
   }
   const result = await rpc("tools/call", { name, arguments: args });
   const text = result?.content?.find((item) => item.type === "text")?.text;
-  if (result?.isError) throw Error(text || "Blender 请求失败");
+  if (result?.isError) throw Error(text || t("Blender 请求失败"));
   const field = {
     sheet_capture: "sheet",
     sheet_revision: "revision",
@@ -83,7 +225,11 @@ async function call(name, args = {}) {
     }
   }
   if (data?.[field] == null)
-    throw Error("宿主未返回 " + field + "，请重新打开三视图");
+    throw Error(
+      english
+        ? "Missing " + field + ". Reopen the viewer."
+        : "宿主未返回 " + field + "，请重新打开三视图",
+    );
   return { ...result, structuredContent: data };
 }
 function basis(view) {
@@ -243,8 +389,10 @@ function paint() {
     selected.size === 1
       ? names()[0]
       : selected.size
-        ? "已选 " + selected.size + " 项"
-        : sheet.objects.length + " 个组件";
+        ? english
+          ? selected.size + " selected"
+          : "已选 " + selected.size + " 项"
+        : sheet.objects.length + (english ? " components" : " 个组件");
   $("selection").title = names().join(", ");
   for (const b of $("mode").children) b.disabled = !selected.size;
   drawTree();
@@ -270,7 +418,7 @@ async function decode(src, n, overlay) {
       .stream()
       .pipeThrough(new DecompressionStream("deflate"));
     wire = new Uint8Array(await new Response(stream).arrayBuffer());
-    if (wire.length !== n * n) throw Error("网格图层尺寸异常");
+    if (wire.length !== n * n) throw Error(t("网格图层尺寸异常"));
   }
   return { image, raw, ids, wire };
 }
@@ -383,6 +531,11 @@ function buildTree() {
   anchor = null;
   filterTree();
 }
+function hasOpenCollections() {
+  return allRows.some(
+    (r) => r.parent && r.children.length && !collapsed.has(r.key),
+  );
+}
 function filterTree() {
   const query = $("search").value.trim().toLowerCase();
   const results = new Set();
@@ -403,11 +556,9 @@ function filterTree() {
   if (allRows.length) append(allRows[0]);
   if (!cursor || visibleRows[cursor.index] !== cursor) cursor = visibleRows[0];
   rows.style.height = visibleRows.length * rowHeight + "px";
-  $("fold").title = $("fold").ariaLabel = allRows.some(
-    (r) => r.parent && r.children.length && !collapsed.has(r.key),
-  )
-    ? "折叠全部集合"
-    : "展开全部集合";
+  $("fold").title = $("fold").ariaLabel = hasOpenCollections()
+    ? t("折叠全部集合")
+    : t("展开全部集合");
   drawTree();
 }
 function drawTree() {
@@ -463,14 +614,15 @@ function drawTree() {
       icon(inactive ? "shut" : "open") +
       "</span>";
     el.querySelector(".item-name").textContent = row.name;
-    el.title = row.name + (toggle ? "" : " · 仅显示场景信息");
+    el.title = row.name + (toggle ? "" : t(" · 仅显示场景信息"));
     el.lastElementChild.title = toggle
-      ? (count ? "隐藏 " : "显示 ") + row.name
+      ? (count ? t("隐藏 ") : t("显示 ")) + row.name
       : "";
     fragment.append(el);
   }
   rows.replaceChildren(fragment);
-  if (!visibleRows.length) rows.innerHTML = '<div class="empty">无匹配项</div>';
+  if (!visibleRows.length)
+    rows.innerHTML = '<div class="empty">' + t("无匹配项") + "</div>";
   if (cursor)
     tree.setAttribute("aria-activedescendant", "node-" + cursor.index);
   else tree.removeAttribute("aria-activedescendant");
@@ -602,7 +754,7 @@ $("search").oninput = () => {
   filterTree();
 };
 $("fold").onclick = () => {
-  const close = $("fold").title === "折叠全部集合";
+  const close = hasOpenCollections();
   $("search").value = "";
   collapsed.clear();
   if (close)
@@ -622,15 +774,15 @@ function listMarks() {
     const note = document.createElement("input"),
       remove = document.createElement("button");
     row.className = "row";
-    label.textContent = i + 1 + " · " + views[mark.view][0];
-    note.placeholder = "补充设计意图";
+    label.textContent = i + 1 + " · " + t(views[mark.view][0]);
+    note.placeholder = t("补充设计意图");
     note.value = mark.note;
     note.maxLength = 500;
     note.oninput = () => {
       mark.note = note.value;
     };
     remove.textContent = "×";
-    remove.title = "删除标记";
+    remove.title = t("删除标记");
     remove.onclick = () => {
       marks.splice(i, 1);
       listMarks();
@@ -643,7 +795,9 @@ function listMarks() {
 function activate(view) {
   activeView = view;
   $("zoom").textContent = Math.round(pan[view].zoom * 100) + "%";
-  $("zoom").title = "复位" + views[view][0] + "视图";
+  $("zoom").title = english
+    ? "Reset " + t(views[view][0]) + " view"
+    : "复位" + views[view][0] + "视图";
 }
 function animateView(view, target) {
   const state = pan[view],
@@ -785,7 +939,7 @@ async function reload(
     scopes = data.scopes;
     const project = $("project");
     project.textContent =
-      (data.file.split(/[\\/]/).pop() || "未保存") + "  /  " + data.scene;
+      (data.file.split(/[\\/]/).pop() || t("未保存")) + "  /  " + data.scene;
     project.title = data.file + " · " + data.version;
     group("mode", scopes.some((s) => s.startsWith("object:")) ? mode : "");
     buildTree();
@@ -826,9 +980,9 @@ function setup(view) {
     canvas = document.createElement("canvas"),
     title = document.createElement("span");
   const expand = document.createElement("button");
-  title.innerHTML = views[view][0] + "<small>" + views[view][1] + "</small>";
+  title.innerHTML = t(views[view][0]) + "<small>" + views[view][1] + "</small>";
   expand.textContent = "⛶";
-  expand.title = "放大此视图";
+  expand.title = t("放大此视图");
   expand.onclick = () => {
     activate(view);
     const from = section.getBoundingClientRect();
@@ -857,7 +1011,7 @@ function setup(view) {
       );
     }
     expand.textContent = full ? "×" : "⛶";
-    expand.title = full ? "恢复三视图" : "放大此视图";
+    expand.title = full ? t("恢复三视图") : t("放大此视图");
   };
   section.append(canvas, title, expand);
   canvases[view] = canvas;
@@ -946,20 +1100,20 @@ async function submit() {
       sheet: { version: sheet.version, scopes, mode, selected: names(), marks },
     });
     const ref = result.structuredContent.reference;
-    const text = "请用 Blender Visual 的 read_review 读取审阅 " + ref;
+    const text = t("请用 Blender Visual 的 read_review 读取审阅 ") + ref;
     if (canAttach) {
       try {
         await rpc("ui/update-model-context", { content: result.content });
-        status("已附加至下一条消息 · " + ref);
+        status("已附加至下一条消息 · ", false, ref);
         return;
       } catch {
         canAttach = false;
-        $("submit").textContent = "复制审阅引用";
+        $("submit").textContent = t("复制审阅引用");
       }
     }
     try {
       await navigator.clipboard.writeText(text);
-      status("已复制，请粘贴到 Codex · " + ref);
+      status("已复制，请粘贴到 Codex · ", false, ref);
     } catch {
       status(text);
     }
@@ -971,6 +1125,37 @@ async function submit() {
   }
 }
 for (const view in views) setup(view);
+$("language").onclick = () => {
+  english = !english;
+  try {
+    localStorage.setItem(languageKey, english ? "en" : "zh");
+  } catch {
+    // Storage is optional in embedded MCP Apps.
+  }
+  localizeTemplate();
+  $("host").textContent = !geometry
+    ? t("图像预览")
+    : local
+      ? t("本地审阅")
+      : "MCP App";
+  $("submit").textContent = canAttach ? t("附加到对话") : t("复制审阅引用");
+  for (const view in views) {
+    const section = $(view);
+    section.querySelector("span").firstChild.data = t(views[view][0]);
+    section.querySelector("button").title = section.classList.contains("full")
+      ? t("恢复三视图")
+      : t("放大此视图");
+  }
+  activate(activeView);
+  if (sheet) {
+    if (!sheet.file)
+      $("project").textContent = t("未保存") + "  /  " + sheet.scene;
+    filterTree();
+    listMarks();
+    paint();
+  }
+  status(lastStatus.text, lastStatus.error, lastStatus.suffix);
+};
 $("refresh").onclick = () => reload();
 $("reset").onclick = () => {
   hiddenBranches.clear();
@@ -1019,7 +1204,7 @@ document.addEventListener("keydown", (e) => {
   }
 });
 async function boot() {
-  $("host").textContent = local ? "本地审阅" : "MCP App";
+  $("host").textContent = local ? t("本地审阅") : "MCP App";
   try {
     const { geometryViewer } = BlenderVisual;
     geometry = geometryViewer(
@@ -1029,7 +1214,7 @@ async function boot() {
       (message) => status(message, true),
     );
   } catch (e) {
-    $("host").textContent = "图像预览";
+    $("host").textContent = t("图像预览");
     $("host").title = e.message;
   }
   if (local) {
@@ -1055,7 +1240,7 @@ async function boot() {
     });
     const init = await rpc("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "blender-visual", version: "1.0.0" },
+      appInfo: { name: "blender-visual", version: "1.1.0" },
       appCapabilities: { availableDisplayModes: ["fullscreen", "inline"] },
     });
     const caps = init.hostCapabilities;
@@ -1063,7 +1248,7 @@ async function boot() {
       caps?.updateModelContext?.image ||
       caps?.experimental?.["openai/modelContext"]
     );
-    if (canAttach) $("submit").textContent = "附加到对话";
+    if (canAttach) $("submit").textContent = t("附加到对话");
     ready = true;
     notify("ui/notifications/initialized");
     notify("ui/notifications/size-changed", { height: 720 });

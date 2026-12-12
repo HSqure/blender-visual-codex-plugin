@@ -11,7 +11,7 @@ from review import capture, mesh_detail
 from viewer import html as render_app
 
 mcp = FastMCP("Blender Visual")
-URI = "ui://blender-visual/review-v2"
+URI = "ui://blender-visual/review-v3"
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 APP = {"ui": {"visibility": ["app"]}}
 
@@ -19,7 +19,7 @@ APP = {"ui": {"visibility": ["app"]}}
 @mcp.resource(
     URI,
     name="design_sheet",
-    title="Blender 三视图",
+    title="Blender 三视图 · Orthographic Views",
     mime_type="text/html;profile=mcp-app",
     meta={
         "ui": {"prefersBorder": False},
@@ -57,7 +57,7 @@ def content(data):
 
 
 @mcp.tool(
-    title="打开 Blender 三视图",
+    title="打开 Blender 三视图 · Orthographic Views",
     annotations=READ,
     meta={"ui": {"resourceUri": URI}, "openai/ui": {"entrypoints": [{"type": "thread"}]}},
 )

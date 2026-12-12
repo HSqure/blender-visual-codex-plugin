@@ -45,7 +45,7 @@ with subprocess.Popen(
             thread = request("thread/start", {"ephemeral": True}, 3)["thread"]["id"]
             target = {"threadId": thread, "server": "blender-visual"}
             resource = request(
-                "mcpServer/resource/read", {**target, "uri": "ui://blender-visual/review-v2"}, 4
+                "mcpServer/resource/read", {**target, "uri": "ui://blender-visual/review-v3"}, 4
             )
             print("App HTML bytes:", len(resource["contents"][0]["text"].encode()))
             result = request(

@@ -371,7 +371,7 @@ aside {
 #marks button {
   padding: 1px 5px;
 }
-@container (max-width:310px) {
+@container (max-width:395px) {
   .treebar {
     flex-wrap: wrap;
   }
@@ -495,5 +495,18 @@ aside {
   from {
     opacity: 0;
     transform: translateY(-5px);
+  }
+}
+
+#language {
+  min-width: 48px;
+  justify-content: center;
+}
+:lang(en) .treebar button {
+  white-space: nowrap;
+}
+@media (max-width: 620px) {
+  :lang(en) footer {
+    flex-wrap: wrap;
   }
 }
