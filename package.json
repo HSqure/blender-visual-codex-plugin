@@ -1,0 +1,15 @@
+{
+  "private": true,
+  "name": "blender-visual-codex-plugin",
+  "version": "1.0.0",
+  "license": "MIT",
+  "scripts": {
+    "build": "esbuild geometry.js --bundle --minify --global-name=BlenderVisual --format=iife --outfile=dist/geometry.js"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "blender-visual",
+  "version": "1.0.0",
+  "description": "Review Blender geometry in three aligned orthographic views with numbered details and surface hits.",
+  "license": "MIT",
+  "mcpServers": "./.mcp.json",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Blender Visual",
+    "shortDescription": "Blender 正交三视图与局部设计批注",
+    "longDescription": "审阅当前 Blender 场景的集合、组件和局部细节。拾取对象，标记修改位置，将带编号的三视图交给 Codex。",
+    "category": "Design",
+    "capabilities": ["Interactive", "Read"],
+    "composerIcon": "./icon.svg",
+    "defaultPrompt": ["打开 Blender 三视图", "刷新当前 Blender 设计审阅"]
+  }
+}

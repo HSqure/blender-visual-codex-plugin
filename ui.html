@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>三视图 · Blender Visual</title>
+<style>/*STYLE*/</style>
+<header>
+  <svg width="24" height="26" viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 1 23 7 12 13 1 7Z M1 10 10.5 15.2V25L1 19.6Z M23 10 13.5 15.2V25L23 19.6Z"/></svg>
+  <b>三视图</b><span id="project">Blender Visual</span>
+  <span id="host"></span>
+  <button id="refresh" title="重新读取 Blender 场景"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 20 20"><path d="M17 9a7 7 0 1 0 -1 5M17 3v6h-6"/></svg>刷新</button>
+</header>
+<main>
+  <section id="top" aria-label="顶视图"></section>
+  <aside>
+    <div class="treebar">
+      <button id="fold" title="折叠全部集合" aria-label="折叠全部集合"><svg viewBox="0 0 16 16"><path d="M3 3v10h4M3 8h4"/><path d="M1 1h4v3H1zM7 6h7v3H7zM7 11h7v3H7z"/></svg></button>
+      <div class="search"><svg viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="5"/><path d="m10 10 5 5"/></svg><input id="search" type="search" aria-label="搜索集合或对象" placeholder="搜索" autocomplete="off" spellcheck="false"></div>
+      <button id="reset" title="恢复全部可见组件和默认取景">全部</button>
+      <div class="group" id="mode"><button value="isolate" disabled>隔离选中</button><button value="context" disabled>高亮选中</button></div>
+    </div>
+    <div id="tree" role="tree" aria-label="场景层级" tabindex="0" aria-multiselectable="true"><div id="rows"></div></div>
+    <div class="row" id="treefoot">
+      <span id="selection"></span>
+      <span>局部标记 <span id="count">0</span></span><button id="clear" disabled>清空</button>
+    </div>
+    <div id="marks"></div>
+  </aside>
+  <section id="front" aria-label="正视图"></section>
+  <section id="right" aria-label="右视图"></section>
+</main>
+<footer>
+ <div id="tools" class="group">
+  <button class="active" value="pick" title="单击拾取，拖框多选，Shift 加选，Ctrl 减选"><svg viewBox="0 0 20 20"><path d="M3 2 17 10 10 11 7 17Z"/></svg>拾取</button>
+  <button value="box" title="绘制局部批注框"><svg viewBox="0 0 20 20"><rect x="2" y="4" width="16" height="12" stroke-dasharray="4 2"/></svg>框注</button>
+  <button value="pin"><svg viewBox="0 0 20 20"><path d="M10 18 Q-2 4 10 2 Q22 4 10 18Z"/><circle cx="10" cy="8" r="2"/></svg>标点</button>
+ </div>
+ <div class="zoom"><button id="minus" aria-label="缩小">−</button><button id="zoom" title="恢复比例">100%</button><button id="plus" aria-label="放大">+</button></div>
+ <button id="submit" disabled>复制审阅引用</button>
+</footer>
+<div id="info" role="status"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="icon-scene"><path d="M1 2h14v3H1zM3 6h10v8H3z" fill="currentColor" stroke="none"/><path d="M6 8h4" stroke="#252525"/></g>
+    <g id="icon-collection"><path d="M1.5 3h13v3h-13zm1 3v7.5h11V6M6 9h4"/></g>
+    <g id="icon-MESH"><path d="M1 2h14L8 15Zm4 2.5 3 6 3-6Z" fill-rule="evenodd" fill="currentColor" stroke="none"/></g>
+    <g id="icon-CAMERA"><circle cx="5" cy="4" r="2.5"/><circle cx="11.5" cy="4" r="2.5"/><path d="M2 8h9v5H2zm10 2 3-2v5l-3-2Z" fill="currentColor"/></g>
+    <g id="icon-LIGHT"><path d="M5.5 10.5a4 4 0 1 1 5 0v2h-5zM7 15h2M8 0v1M1 7h1m12 0h1M2 2l1 1m10 0 1-1"/></g>
+    <g id="icon-object"><path d="m8 1 6 3.5v7L8 15l-6-3.5v-7zM2 4.5 8 8l6-3.5M8 8v7"/></g>
+    <g id="icon-open"><path d="M1 8Q8-2 15 8 8 18 1 8Z"/><circle cx="8" cy="8" r="2.4" fill="currentColor"/></g>
+    <g id="icon-shut"><path d="M1 7q7 8 14 0M4 10l-1 2m5-1v2m4-3 1 2"/></g>
+    <g id="icon-arrow"><path d="m6 3 5 5-5 5"/></g>
+  </defs>
+</svg>
+<script>/*SCRIPT*/</script>
+</html>
