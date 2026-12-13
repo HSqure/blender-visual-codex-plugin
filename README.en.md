@@ -1,6 +1,6 @@
 # Blender Visual for Codex
 
-[简体中文](README.md) · **English** · [Windows ZIP (1.1.0)](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.1.0/blender-visual-codex-plugin-1.1.0-windows.zip) · [Release and checksums](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.1.0)
+[简体中文](README.md) · **English** · [Windows ZIP (1.2.0)](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip) · [Release and checksums](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0)
 
 Blender Visual lets you review Blender and Plasticity models in Codex. Select a part in the component list to locate it in the top, front, right and isometric views. Mark a point or draw a box, then send the selection and your notes to the conversation. The viewer reads the model without changing it.
 
@@ -8,7 +8,7 @@ Blender Visual lets you review Blender and Plasticity models in Codex. Select a 
 
 *Plasticity 26.1.3 on Windows with one solid selected. The isometric view is at the top right.*
 
-Install from source for version 1.2 with Plasticity support, four views and in-place refresh. The Windows download above provides three views for Blender only.
+The Windows package includes the Three.js renderer and supports all four views for both Blender and Plasticity.
 
 ## Components
 
@@ -40,14 +40,14 @@ Start Plasticity with `native_launch` and check the connection with `native_conn
 
 Install [Codex CLI](https://developers.openai.com/codex/cli/), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11+. Building from source also requires Node.js 22 and npm.
 
-Clone this repository or extract the [source archive](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip). Open PowerShell in the folder containing `install.ps1` and run the following commands.
+Extract the [Windows package](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip). To build from source instead, clone this repository or extract the [source archive](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip). Open PowerShell in the folder containing `install.ps1` and run the following commands.
 
 ```powershell
 .\install.ps1
 codex mcp list
 ```
 
-The installer downloads dependencies and builds the Three.js renderer. Restart Codex once the list includes `blender-visual`.
+The installer downloads the required dependencies. Restart Codex once the list includes `blender-visual`.
 
 The installer registers the local marketplace `blender-visual-local` and stores absolute paths. Uninstall before moving the folder. The viewer follows the browser language by default. Use **中文 / EN** in the top bar to switch.
 

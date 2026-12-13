@@ -1,6 +1,6 @@
 # Blender Visual for Codex
 
-**简体中文** · [English](README.en.md) · [Windows 预构建包（1.1.0）](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.1.0/blender-visual-codex-plugin-1.1.0-windows.zip) · [版本与校验值](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.1.0)
+**简体中文** · [English](README.en.md) · [Windows 预构建包（1.2.0）](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip) · [版本与校验值](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0)
 
 Blender Visual 为 Codex 提供了一个用于审阅 Blender 和 Plasticity 模型的交互式查看器。顶视图、正视图、右视图和轴测图共用右侧的组件列表。可以在视图中选中零件，对局部结构进行标注，并将选中的对象和批注附加到 Codex 对话中。整个审阅过程以只读方式访问模型。
 
@@ -8,7 +8,7 @@ Blender Visual 为 Codex 提供了一个用于审阅 Blender 和 Plasticity 模�
 
 *Windows 下连接 Plasticity 26.1.3 的实际运行效果。图中选中了一个实体，右上角为轴测视口。*
 
-当前仓库为 1.2 版源码。使用 Plasticity、四视口或独立刷新功能，请按下文从源码安装。上方的 1.1.0 预构建包仅支持 Blender 三视图。
+Windows 预构建包已包含 Three.js 渲染器，支持 Blender 和 Plasticity 四视图。
 
 ## 插件组成
 
@@ -40,14 +40,14 @@ MCP for Blender 的服务端口具有脚本执行权限，应当仅供本机访�
 
 安装前需要准备 [Codex CLI](https://developers.openai.com/codex/cli/)、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Python 3.11+。
 
-从源码安装还需要 Node.js 22 和 npm。克隆本仓库或[下载当前源码](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip)后解压，在 `install.ps1` 所在目录打开 PowerShell，执行以下命令。
+下载并解压 [Windows 预构建包](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip)，在包含 install.ps1 的目录中打开 PowerShell。也可以克隆本仓库或[下载当前源码](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip)后解压，源码安装还需要 Node.js 22 和 npm。两种安装方式均执行以下命令。
 
 ```powershell
 .\install.ps1
 codex mcp list
 ```
 
-首次安装需要联网下载依赖并编译 Three.js 渲染器。在 MCP 列表中看到 `blender-visual` 后重启 Codex 即可。
+首次安装需要联网下载依赖。在 MCP 列表中看到 `blender-visual` 后重启 Codex 即可。
 
 安装脚本会注册名为 `blender-visual-local` 的本地插件市场，并在配置中记录安装目录的绝对路径。如果需要更换安装位置，请先卸载后重新安装。
 
