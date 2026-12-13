@@ -2,6 +2,13 @@
 
 **简体中文** · [English](README.en.md) · [Windows 预构建包（1.2.0）](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip) · [版本与校验值](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0)
 
+## 1.2.0 更新内容
+
+- 新增 Plasticity 支持，可在实体和工程线稿之间切换。
+- 顶视图、正视图和右视图旁增加轴测图，支持正交和透视投影。
+- 组件列表移到右侧，宽度可调。双击零件可同时定位四个视口，滚轮只缩放当前视口。
+- Codex 可以在后台检查模型并刷新已打开的窗口。刷新后保留选择、隐藏状态和取景，旧批注标记为过期。
+
 Blender Visual 为 Codex 提供了一个用于审阅 Blender 和 Plasticity 模型的交互式查看器。顶视图、正视图、右视图和轴测图共用右侧的组件列表。可以在视图中选中零件，对局部结构进行标注，并将选中的对象和批注附加到 Codex 对话中。整个审阅过程以只读方式访问模型。
 
 ![Plasticity 四视口和组件列表](docs/plasticity-zh.png)

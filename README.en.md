@@ -2,6 +2,13 @@
 
 [简体中文](README.md) · **English** · [Windows ZIP (1.2.0)](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip) · [Release and checksums](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0)
 
+## What's new in 1.2.0
+
+- Review Plasticity models as shaded geometry or engineering drawings.
+- See an isometric view alongside the top, front and right views. Switch between orthographic and perspective projection.
+- Resize the component list on the right. Double-click a part to frame it in all four views, or scroll to zoom only the view under the pointer.
+- Codex can inspect models in the background and refresh an open viewer. Refreshing preserves selections, visibility and framing. Previous annotations are marked as expired.
+
 Blender Visual lets you review Blender and Plasticity models in Codex. Select a part in the component list to locate it in the top, front, right and isometric views. Mark a point or draw a box, then send the selection and your notes to the conversation. The viewer reads the model without changing it.
 
 ![Four views and the component list in Plasticity](docs/plasticity-en.png)
