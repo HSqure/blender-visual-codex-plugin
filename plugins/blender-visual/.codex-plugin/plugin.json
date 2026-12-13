@@ -1,6 +1,6 @@
 {
   "name": "blender-visual",
-  "version": "1.2.1",
+  "version": "1.2.0",
   "description": "Review Blender and Plasticity models in four fixed views. Inspect silently or refresh an existing review.",
   "license": "MIT",
   "mcpServers": "./.mcp.json",

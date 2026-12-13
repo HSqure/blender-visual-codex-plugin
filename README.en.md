@@ -1,6 +1,6 @@
 # Blender Visual for Codex
 
-[简体中文](README.md) · **English** · [Windows ZIP (1.2.1)](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.1/blender-visual-codex-plugin-1.2.1-windows.zip) · [Release and checksums](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.1)
+[简体中文](README.md) · **English** · [Windows ZIP (1.2.0)](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip) · [Release and checksums](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0)
 
 ## Introduction
 
@@ -10,7 +10,6 @@ Blender Visual displays top, front, right and isometric views of Blender and Pla
 
 | Version | Changes |
 | --- | --- |
-| [1.2.1](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.1) | Updated both guides and replaced the Blender, Plasticity and annotation screenshots. Plugin behavior is unchanged from 1.2.0. |
 | [1.2.0](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0) | Added Plasticity support, engineering drawings, an isometric view, perspective mode and a resizable component list. Double-click a part to frame it in all four views. Codex can inspect models in the background and refresh an existing viewer. |
 
 ## Screenshots
@@ -57,7 +56,7 @@ Start Plasticity with `native_launch` and check the connection with `native_conn
 
 Install [Codex CLI](https://developers.openai.com/codex/cli/), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11+. Building from source also requires Node.js 22 and npm.
 
-Extract the [Windows package](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.1/blender-visual-codex-plugin-1.2.1-windows.zip). To build from source instead, clone this repository or extract the [source archive](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip). Open PowerShell in the folder containing `install.ps1` and run the following commands.
+Extract the [Windows package](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip). To build from source instead, clone this repository or extract the [source archive](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip). Open PowerShell in the folder containing `install.ps1` and run the following commands.
 
 ```powershell
 .\install.ps1
