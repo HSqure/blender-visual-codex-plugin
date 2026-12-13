@@ -17,7 +17,7 @@ from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import McpError
 
 # Load the native array and GL modules before FastMCP begins reading stdio on Windows.
-from cad_mesh import solid_sheet
+from cad_mesh import reference_triangles, solid_sheet
 from context import CACHE
 
 VIEWS = ("top", "isometric", "front", "right")
@@ -112,6 +112,20 @@ async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mo
         if b["type"] == "Solid" or (kind != "drawing" and b["type"] == "Sheet")
     ]
     filters = sorted(body_ids) if kind == "drawing" else []
+    if kind in ("model", "check"):
+        references = (await call("list_reference_meshes"))["meshes"]
+        for ref in references:
+            bodies.append(
+                {
+                    **{
+                        k: v
+                        for k, v in ref.items()
+                        if k in ("name", "visible", "triangles", "boundsMm")
+                    },
+                    "type": "Reference",
+                    "id": f"R{ref['id']}",
+                }
+            )
     revision = signature(state, bodies, filters)
     if kind == "check" or known_revision == revision:
         return {"revision": revision}
@@ -119,6 +133,8 @@ async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mo
     if kind == "model":
         labels = {f"#{b['id']} · {b.get('name') or b['type']}": b["id"] for b in bodies}
         if body_ids:
+            if not set(body_ids) <= available:
+                raise ValueError("Body unavailable. Select All to reset the filter.")
             scopes = ["object:" + name for name, i in labels.items() if i in body_ids]
         else:
             names = [s[7:] for s in scopes if s.startswith("object:")]
@@ -127,7 +143,7 @@ async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mo
             body_ids = [labels[name] for name in names]
     if not set(body_ids) <= available:
         raise ValueError("Solid unavailable. Select All to reset the filter.")
-    ids = sorted(set(body_ids)) or [b["id"] for b in bodies if b.get("visible", True)]
+    ids = list(dict.fromkeys(body_ids)) or [b["id"] for b in bodies if b.get("visible", True)]
     if kind == "model" and not body_ids:
         ids.extend(i for name, i in labels.items() if "show:" + name in scopes and i not in ids)
     data = {
@@ -142,7 +158,11 @@ async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mo
         "views": {},
     }
     if kind == "model":
-        sheet = await solid_sheet(call, data, list(scopes), mode)
+
+        async def read_references(target, refs):
+            return await reference_triangles(parameters(), target, refs)
+
+        sheet = await solid_sheet(call, data, list(scopes), mode, read_references)
         after = await call("native_status")
         if after.get("busy") or signature(after, bodies, filters) != revision:
             return {"busy": True, "revision": known_revision}

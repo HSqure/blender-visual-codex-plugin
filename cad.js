@@ -151,7 +151,10 @@ function plasticityViewer() {
   }
   async function refresh(focus = false) {
     const ticket = ++request;
-    const ids = sheet.drawn.map((i) => sheet.objects[i - 1].bodyId);
+    const ids = sheet.drawn
+      .map((i) => sheet.objects[i - 1])
+      .filter((obj) => obj.bodyType === "Solid")
+      .map((obj) => obj.bodyId);
     report("正在读取 Plasticity…");
     try {
       const data = ids.length

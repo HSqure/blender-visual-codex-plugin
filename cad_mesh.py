@@ -1,5 +1,6 @@
-"""Adapt Plasticity's millimetre, Z-up STL export to the shared review format."""
+"""Adapt Plasticity bodies and loaded reference triangles to millimetre, Z-up views."""
 
+import asyncio
 import base64
 import hashlib
 import json
@@ -23,6 +24,10 @@ def mesh(path):
     if len(raw) < 84 or len(raw) != 84 + 50 * int.from_bytes(raw[80:84], "little"):
         raise ValueError("Invalid Plasticity binary STL")
     triangles = np.frombuffer(raw, dtype="<3f4,(3,3)<f4,<u2", offset=84)["f1"]
+    return triangle_mesh(triangles)
+
+
+def triangle_mesh(triangles):
     if not len(triangles) or not np.isfinite(triangles).all():
         raise ValueError("Empty or non-finite Plasticity mesh")
     pts, index = np.unique(triangles.reshape(-1, 3), axis=0, return_inverse=True)
@@ -41,7 +46,7 @@ def mesh(path):
     lo, hi = pts.min(0).astype(float), pts.max(0).astype(float)
     origin = (hi + lo) / 2
     pts = (pts - origin).astype("<f4")
-    key = hashlib.blake2b(raw[84:], digest_size=16).hexdigest()
+    key = hashlib.blake2b(triangles.tobytes(), digest_size=16).hexdigest()
     meta = {
         "origin": origin.tolist(),
         "extent": (hi - lo).tolist(),
@@ -116,7 +121,58 @@ def rasterize(parts, center, span, size=768):
         ctx.release()
 
 
-async def solid_sheet(call, data, scopes, mode):
+async def reference_triangles(params, target, refs):
+    core = Path(params.args[0]).parent / "native" / "core.js"
+    if not core.is_file():
+        raise RuntimeError("Reference meshes require PlasticityMCP dist/native/core.js")
+    process = await asyncio.create_subprocess_exec(
+        params.command,
+        str(Path(__file__).with_name("reference_mesh.mjs")),
+        str(core),
+        target,
+        *(r["id"][1:] for r in refs),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        output, error = await process.communicate()
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    if process.returncode:
+        raise RuntimeError(
+            "Plasticity reference capture failed: " + error.decode(errors="replace")[:600]
+        )
+    result = {}
+    for ref, line in zip(refs, output.splitlines(), strict=True):
+        raw = b"".join(base64.b64decode(chunk, validate=True) for chunk in json.loads(line))
+        if len(raw) != ref["triangles"] * 36:
+            raise ValueError(f"Reference mesh changed during capture: {ref['id']}")
+        result[ref["id"]] = np.frombuffer(raw, dtype="<f4").reshape(-1, 3, 3)
+    return result
+
+
+def component_tree(nodes):
+    # Virtual folder only. Native IDs are integers, reference IDs are prefixed with R.
+    bodies, references = [], []
+    for node in nodes:
+        target = references if node["identity"].startswith("R") else bodies
+        target.append(node)
+    if references:
+        bodies.append(
+            {
+                "name": "Reference Mesh",
+                "identity": "plasticity-references",
+                "kind": "collection",
+                "visible": True,
+                "children": references,
+            }
+        )
+    return bodies
+
+
+async def solid_sheet(call, data, scopes, mode, read_references):
     children = []
     objects = []
     chosen = []
@@ -125,22 +181,45 @@ async def solid_sheet(call, data, scopes, mode):
     bounds = []
     if len(data["bodies"]) > 65535:
         raise ValueError("Too many Plasticity bodies")
+    included = set(data["ids"])
+    refs = [
+        b
+        for b in data["bodies"]
+        if b["type"] == "Reference"
+        and (b["id"] in included or mode == "context" and b.get("visible", True))
+    ]
+    triangles = await read_references(data["windowId"], refs) if refs else {}
     with TemporaryDirectory(prefix="visual-mesh-") as directory:
         for i, b in enumerate(data["bodies"], 1):
             uid = b["id"]
             name = f"#{uid} · {b.get('name') or b['type']}"
             visible = b.get("visible", True)
             children.append(
-                {"name": name, "id": i, "kind": "MESH", "visible": visible, "reviewable": True}
+                {
+                    "name": name,
+                    "id": i,
+                    "identity": str(uid),
+                    "kind": "MESH",
+                    "visible": visible,
+                    "reviewable": True,
+                }
             )
-            obj = {"name": name, "bodyId": uid, "identity": str(uid)}
+            obj = {"name": name, "identity": str(uid)}
+            if b["type"] == "Reference":
+                obj["referenceId"] = int(uid[1:])
+            else:
+                obj["bodyId"] = uid
+                obj["bodyType"] = b["type"]
             objects.append(obj)
-            match = uid in data["ids"]
+            match = uid in included
             if not (match or mode == "context" and visible):
                 continue
-            path = Path(directory) / f"{uid}.stl"
-            await call("export_mesh", path=str(path), ids=[uid], angle=8)
-            part = mesh(path)
+            if uid in triangles:
+                part = triangle_mesh(triangles.pop(uid))
+            else:
+                path = Path(directory) / f"{uid}.stl"
+                await call("export_mesh", path=str(path), ids=[uid], angle=8)
+                part = mesh(path)
             meta, pts, faces, edges = part
             obj.update(meta)
             bounds.extend(
@@ -181,7 +260,12 @@ async def solid_sheet(call, data, scopes, mode):
         "mode": mode,
         "scopes": scopes,
         "objects": objects,
-        "tree": {"kind": "scene", "name": "Plasticity", "visible": True, "children": children},
+        "tree": {
+            "kind": "scene",
+            "name": "Plasticity",
+            "visible": True,
+            "children": component_tree(children),
+        },
         "chosen": chosen,
         "drawn": [i for i, _ in parts],
         "views": views,

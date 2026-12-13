@@ -16,6 +16,59 @@ BODIES = {
 
 
 class Drawing(unittest.IsolatedAsyncioTestCase):
+    async def test_reference_scope_does_not_select_body_with_same_id(self):
+        ref = {
+            "id": 3,
+            "name": "Leg.obj",
+            "visible": False,
+            "triangles": 1,
+            "sourcePath": "private",
+        }
+        call = AsyncMock(side_effect=[STATUS, BODIES, {"meshes": [ref]}, STATUS])
+        with patch("plasticity.solid_sheet", new_callable=AsyncMock) as build:
+            result = await snapshot(call, [], "", "model", ["object:#R3 · Leg.obj"])
+        data = build.await_args.args[1]
+        self.assertEqual(data["ids"], ["R3"])
+        self.assertNotIn("sourcePath", data["bodies"][-1])
+        check = AsyncMock(side_effect=[STATUS, BODIES, {"meshes": [dict(ref, visible=True)]}])
+        self.assertNotEqual(
+            result["revision"], (await snapshot(check, [], "", "check"))["revision"]
+        )
+
+    def test_single_virtual_reference_group_only_when_needed(self):
+        from cad_mesh import component_tree
+
+        nodes = [{"identity": key} for key in ["3", "R0", "R3"]]
+        solid, refs = component_tree(nodes)
+        self.assertEqual(solid, nodes[0])
+        self.assertEqual(refs["name"], "Reference Mesh")
+        self.assertEqual(refs["kind"], "collection")
+        self.assertEqual(refs["children"], nodes[1:])
+        self.assertEqual(component_tree(nodes[:1]), nodes[:1])
+
+    async def test_reference_mesh_uses_window_geometry_and_viewer_visibility(self):
+        import numpy as np
+
+        from cad_mesh import solid_sheet
+
+        data = {
+            "windowId": "window",
+            "title": "CAD",
+            "ids": ["R0"],
+            "bodies": [{"id": "R0", "type": "Reference", "name": "Cover"}],
+        }
+        triangles = np.array([[[0, 0, 0], [2, 0, 0], [0, 4, 0]]], dtype="<f4")
+        read = AsyncMock(side_effect=lambda *_: {"R0": triangles})
+        native = AsyncMock()
+        with patch("cad_mesh.rasterize", return_value=({}, {})):
+            shown = await solid_sheet(native, data, [], "isolate", read)
+            hidden = await solid_sheet(native, data, ["hide:#R0 · Cover"], "isolate", read)
+        native.assert_not_called()
+        self.assertEqual(shown["objects"][0]["origin"], [1, 2, 0])
+        self.assertEqual(shown["drawn"], [1])
+        self.assertEqual(hidden["drawn"], [])
+        self.assertEqual(shown["tree"], hidden["tree"])
+
     async def asyncSetUp(self):
         async def respond(tool, **args):
             if tool == "native_status":
