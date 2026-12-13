@@ -11,6 +11,10 @@ class Projection(unittest.TestCase):
     def test_front_looks_from_negative_y(self):
         self.assertEqual(unproject("front", [0, 0, 0], 8, 0.75, 0.25, 0.25), [2, -2, 2])
 
+    def test_isometric_depth_moves_along_all_three_axes(self):
+        point = unproject("isometric", [0, 0, 0], 4, 0.5, 0.5, 0.25)
+        self.assertEqual(point, [0.5773503, -0.5773503, 0.5773503])
+
     def test_top_center_offset(self):
         self.assertEqual(unproject("top", [1, 2, 3], 8, 0.75, 0.25, 0.25), [3, 4, 5])
 

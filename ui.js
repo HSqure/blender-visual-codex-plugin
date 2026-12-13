@@ -1,9 +1,42 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const translations = new Map([
-  ["三视图 · Blender Visual", "Orthographic Views · Blender Visual"],
-  ["三视图", "Ortho Views"],
-  ["重新读取 Blender 场景", "Reload the Blender scene"],
+  ["正交", "Orthographic"],
+  ["透视", "Perspective"],
+  [
+    "透视模式 · 切回正交以添加批注",
+    "Perspective · Switch to orthographic to annotate",
+  ],
+  ["已过期", "Expired"],
+  ["工程线稿", "Drawing"],
+  ["轴测图", "Isometric view"],
+  ["调整列表宽度", "Resize component list"],
+  ["隐藏线", "Hidden lines"],
+  ["轴测", "Isometric"],
+  ["实体", "Solids"],
+  ["全部可见实体", "All visible solids"],
+  ["自动刷新", "Auto refresh"],
+  ["复位全部", "Reset views"],
+  [
+    "已连接 · 滚轮缩放 · 拖动平移 · F 聚焦",
+    "Connected · Scroll to zoom · Drag to pan · F to frame",
+  ],
+  [
+    "已连接 · 当前范围没有可见实体",
+    "Connected · No visible solids in this scope",
+  ],
+  [
+    "无法更新 · 请检查 Plasticity MCP 连接",
+    "Update failed · Check the Plasticity MCP connection",
+  ],
+  ["正在读取 Plasticity…", "Reading Plasticity…"],
+  [
+    "Plasticity 正在操作，等待完成…",
+    "Waiting for Plasticity to finish the operation…",
+  ],
+  ["四视图 · Blender Visual", "Four Views · Blender Visual"],
+  ["四视图", "Four Views"],
+  ["重新读取场景", "Reload the current scene"],
   ["刷新", "Refresh"],
   ["顶视图", "Top view"],
   ["正视图", "Front view"],
@@ -55,7 +88,7 @@ const translations = new Map([
     "Scene changed. Previous annotations cleared.",
   ],
   ["放大此视图", "Maximize view"],
-  ["恢复三视图", "Restore all views"],
+  ["恢复四视图", "Restore all views"],
   ["每次最多 24 个标记", "Up to 24 annotations per review"],
   ["正在核对截图版本…", "Checking snapshot…"],
   [
@@ -107,7 +140,7 @@ const t = (key) => (english ? (translations.get(key) ?? key) : key);
 // Bind only the initial template. Scene names and user notes are never translated.
 const labels = [];
 for (const el of document.querySelectorAll(
-  "title, header *, main *, footer *, section, aside *",
+  "title, header *, main *, footer *, section, aside *, #divider",
 )) {
   for (const node of el.childNodes) {
     if (node.nodeType !== Node.TEXT_NODE) continue;
@@ -132,13 +165,16 @@ function localizeTemplate() {
 localizeTemplate();
 const views = {
   top: ["顶视", "X Y"],
+  isometric: ["轴测", "ISO"],
   front: ["正视", "X Z"],
   right: ["右视", "Y Z"],
 };
 const local = parent === window;
 const [token] = location.hash.slice(1).split("&");
 const pending = new Map();
-let geometry;
+let geometry,
+  perspective = false,
+  retryGeometry = false;
 let serial = 0,
   sheet,
   rev = "",
@@ -211,6 +247,7 @@ async function call(name, args = {}) {
   const field = {
     sheet_capture: "sheet",
     sheet_revision: "revision",
+    plasticity_capture: "revision",
     save_review: "reference",
     geometry: "items",
   }[name];
@@ -227,8 +264,8 @@ async function call(name, args = {}) {
   if (data?.[field] == null)
     throw Error(
       english
-        ? "Missing " + field + ". Reopen the viewer."
-        : "宿主未返回 " + field + "，请重新打开三视图",
+        ? "Missing " + field + ". Refresh the viewer."
+        : "宿主未返回 " + field + "，请点击刷新",
     );
   return { ...result, structuredContent: data };
 }
@@ -248,6 +285,8 @@ function basis(view) {
     w,
     h,
     size,
+    perspective,
+    distance: (sheet?.span ?? 1) * 1.3,
     left: (w - size) / 2 + pan[view].x,
     top: (h - size) / 2 + pan[view].y,
   };
@@ -267,6 +306,104 @@ function drawGrid(ctx, view, { w, h, size, left, top }) {
   // At a decade boundary the old minor strokes become the new major strokes.
   const t = level - power;
   const alpha = [0.15 * t, 0.15 + 0.15 * t, 0.3];
+  if (view === "isometric" && perspective) {
+    // Intersect the viewport rays with the XY plane, then draw the visible
+    // lattice through the same pinhole camera as the solid mesh.
+    const away = sheet.axes[view][2],
+      distance = sheet.span * 1.3;
+    const eye = sheet.center.map(
+      (c, i) =>
+        c -
+        (right[i] * pan[view].x) / px +
+        (up[i] * pan[view].y) / px -
+        away[i] * distance,
+    );
+    const corners = [];
+    for (const sx of [-w / 2, w / 2])
+      for (const sy of [-h / 2, h / 2]) {
+        const ray = away.map(
+          (v, i) => v + (sx * right[i] + sy * up[i]) / (distance * px),
+        );
+        const depth = Math.min(
+          2 * distance,
+          Math.max(distance * 0.1, -eye[2] / Math.min(-1e-6, ray[2])),
+        );
+        corners.push(eye.map((c, i) => c + ray[i] * depth));
+      }
+    const unit = spacing / px;
+    const min = [0, 1].map(
+      (i) => Math.floor(Math.min(...corners.map((p) => p[i])) / unit) - 1,
+    );
+    const max = [0, 1].map(
+      (i) => Math.ceil(Math.max(...corners.map((p) => p[i])) / unit) + 1,
+    );
+    function screen(x, y) {
+      const delta = [x * unit - eye[0], y * unit - eye[1], -eye[2]];
+      const dot = (a) => a.reduce((sum, v, i) => sum + v * delta[i], 0);
+      const z = dot(away);
+      return { x: dot(right), y: dot(up), z };
+    }
+    ctx.save();
+    ctx.lineWidth = 1 / devicePixelRatio;
+    for (const i of [0, 1]) {
+      for (let k = min[i]; k <= max[i]; k++) {
+        const point = (v) => (i ? screen(v, k) : screen(k, v));
+        let a = point(min[1 - i]),
+          b = point(max[1 - i]);
+        if (a.z > b.z) [a, b] = [b, a];
+        const near = distance * 0.1;
+        if (b.z <= near) continue;
+        if (a.z < near) {
+          const f = (near - a.z) / (b.z - a.z);
+          a = { x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y), z: near };
+        }
+        ctx.globalAlpha = k === 0 ? 0.65 : alpha[k % 10 ? 0 : k % 100 ? 1 : 2];
+        ctx.strokeStyle = k === 0 ? (i ? "#c74c5c" : "#72a443") : "#000";
+        ctx.beginPath();
+        ctx.moveTo(
+          w / 2 + (a.x * px * distance) / a.z,
+          h / 2 - (a.y * px * distance) / a.z,
+        );
+        ctx.lineTo(
+          w / 2 + (b.x * px * distance) / b.z,
+          h / 2 - (b.y * px * distance) / b.z,
+        );
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+  if (view === "isometric") {
+    // Project the world XY lattice, including the world origin, onto the oblique camera.
+    const dx = right[0] * spacing,
+      dy = -up[0] * spacing;
+    ctx.save();
+    ctx.lineWidth = 1 / devicePixelRatio;
+    for (const sign of [-1, 1]) {
+      const slope = (sign * dy) / dx;
+      const origin = y0 - slope * x0;
+      const lo = Math.min(0, -slope * w),
+        hi = Math.max(0, -slope * w) + h;
+      const start = Math.ceil((lo - origin) / (2 * dy));
+      for (
+        let i = start;
+        i < start + Math.ceil((hi - lo) / (2 * dy)) + 1;
+        i++
+      ) {
+        const y = origin + i * 2 * dy;
+        ctx.globalAlpha = i === 0 ? 0.65 : alpha[i % 10 ? 0 : i % 100 ? 1 : 2];
+        ctx.strokeStyle =
+          i === 0 ? (sign === 1 ? "#c74c5c" : "#72a443") : "#000";
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y + slope * w);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    return;
+  }
   const axisColor = (axis) =>
     ["#c74c5c", "#72a443", "#4b84c9"][axis.findIndex(Boolean)];
   function lines(origin, length, vertical, color) {
@@ -300,6 +437,8 @@ function draw(view) {
   const { left, top, w, h, size } = bounds,
     d = devicePixelRatio;
   if (!w || !h) return;
+  $(view).querySelector("output").textContent =
+    Math.round(pan[view].zoom * 100) + "%";
   canvas.width = w * d;
   canvas.height = h * d;
   const ctx = canvas.getContext("2d");
@@ -308,7 +447,7 @@ function draw(view) {
   ctx.imageSmoothingQuality = "high";
   const dynamic = geometry?.render(view, bounds, selected, ctx);
   canvas.dataset.renderer = dynamic ? "three" : "image";
-  if (!dynamic) ctx.drawImage(f.image, left, top, size, size);
+  if (!dynamic && !perspective) ctx.drawImage(f.image, left, top, size, size);
   if (drag?.view === view && drag.kind === "pick" && drag.moved) {
     const [x, y, a, b] = drag.coords;
     const box = [
@@ -352,6 +491,7 @@ function draw(view) {
     ctx.textAlign = "center";
     ctx.fillText(num, tx, ty + 4);
   }
+  if (perspective) return;
   marks.forEach((m, i) => {
     if (m.view === view) outline(m.coords, i + 1);
   });
@@ -494,17 +634,15 @@ const icon = (kind) =>
 function buildTree() {
   allRows = [];
   byId.clear();
-  const hidden = new Set(
-    scopes.filter((s) => s.startsWith("hide:")).map((s) => s.slice(5)),
-  );
-  const isolated =
-    scopes.some((s) => s.startsWith("object:")) && mode === "isolate";
-  const chosen = new Set(sheet.chosen);
+  const displayed = new Set(sheet.drawn);
   function visit(node, parent) {
-    const key = JSON.stringify([parent?.number, node.kind, node.name]);
+    const key = JSON.stringify([
+      parent?.identity,
+      node.kind,
+      node.identity ?? node.name,
+    ]);
     const folder = node.kind === "scene" || node.kind === "collection";
-    const shown =
-      !!node.id && !hidden.has(node.name) && (!isolated || chosen.has(node.id));
+    const shown = !!node.id && displayed.has(node.id);
     const row = {
       ...node,
       parent,
@@ -708,10 +846,12 @@ function selectRow(row, event) {
   if (!range) anchor = row;
   paint();
 }
+let lastClicked;
 tree.onclick = (e) => {
   if (busy || !sheet) return;
   const item = e.target.closest(".treeitem");
   if (!item) {
+    lastClicked = null;
     selected.clear();
     paint();
     return;
@@ -721,7 +861,29 @@ tree.onclick = (e) => {
   cursor = row;
   if (action === "fold") fold(row, row.open);
   else if (action === "eye") toggleVisibility(row);
-  else selectRow(row, e);
+  else if (
+    e.detail === 2 &&
+    lastClicked === row &&
+    row.shown &&
+    row.id &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.shiftKey
+  ) {
+    // The virtual list replaces its DOM rows on every click. Use the logical row.
+    selected = new Set([row.id]);
+    paint();
+    if (isDrawing()) {
+      reload(["object:" + row.name], "isolate", null, true).then(() =>
+        cad.fitAll(),
+      );
+      return;
+    }
+    const previousView = activeView;
+    for (const view in views) frameSelected(view);
+    activate(previousView);
+  } else selectRow(row, e);
+  lastClicked = action ? null : row;
 };
 tree.onkeydown = (e) => {
   if (!cursor || busy) return;
@@ -826,24 +988,31 @@ function frameSelected(view) {
   if (!selected.size) return;
   const { w, h } = basis(view),
     base = Math.min(w, h);
-  const bounds = sheet.axes[view].slice(0, 2).map((axis) => {
-    const i = axis.findIndex(Boolean);
+  const bounds = sheet.axes[view].map((axis) => {
     let lo = Infinity,
       hi = -Infinity;
     for (const id of selected) {
       const p = sheet.objects[id - 1];
-      const c = (p.origin[i] - sheet.center[i]) * axis[i];
-      lo = Math.min(lo, c - p.extent[i] / 2);
-      hi = Math.max(hi, c + p.extent[i] / 2);
+      const c = axis.reduce(
+        (n, v, i) => n + (p.origin[i] - sheet.center[i]) * v,
+        0,
+      );
+      const extent = axis.reduce((n, v, i) => n + Math.abs(v) * p.extent[i], 0);
+      lo = Math.min(lo, c - extent / 2);
+      hi = Math.max(hi, c + extent / 2);
     }
     return { mid: (hi + lo) / 2, span: hi - lo };
   });
-  const [a, b] = bounds;
+  const [a, b, depth] = bounds;
+  const nearScale = perspective
+    ? 1 + (depth.mid - depth.span / 2) / basis(view).distance
+    : 1;
   const zoom = Math.min(
     1e7,
     Math.max(
       0.25,
-      ((0.8 * sheet.span) / base) * Math.min(w / a.span, h / b.span),
+      ((0.8 * nearScale * sheet.span) / base) *
+        Math.min(w / a.span, h / b.span),
     ),
   );
   const pixels = (zoom * base) / sheet.span;
@@ -866,6 +1035,7 @@ function finishPick(view, start, e, pos) {
     view,
     start.moved ? [...start.coords.slice(0, 2), ...pos] : pos,
   );
+  if (!precise && perspective) return;
   const hits = precise || new Set(),
     [x, y] = start.coords;
   if (!precise && start.moved) {
@@ -894,22 +1064,52 @@ function finishPick(view, start, e, pos) {
   paint();
   revealPick([...hits].find((id) => selected.has(id)));
 }
+const expired = [];
+function identity(data, id) {
+  const obj = data.objects[id - 1];
+  return JSON.stringify([
+    data.source,
+    data.windowId ?? data.process,
+    data.sceneId,
+    obj.identity ?? obj.name,
+  ]);
+}
+function historyLabels() {
+  $("history").textContent = expired
+    .map(
+      (m) =>
+        t("已过期") +
+        " · " +
+        m.version.slice(0, 7) +
+        " · " +
+        t(views[m.view][0]) +
+        " #" +
+        m.number +
+        "  " +
+        m.note,
+    )
+    .join("\n");
+}
 async function reload(
   next = scopes,
   display = mode,
   initial = null,
   preserve = false,
+  source = sheet?.source ?? "blender",
+  automatic = false,
 ) {
   if (busy) return;
-  const previous = preserve && sheet ? names() : [];
   busy = true;
   $("submit").disabled = true;
   $("refresh").disabled = true;
-  status("正在读取 Blender…");
+  if (!automatic)
+    status(
+      source === "plasticity" ? "正在读取 Plasticity…" : "正在读取 Blender…",
+    );
   try {
     const result =
-      initial ||
-      (await call("sheet_capture", { scopes: next, mode: display }))
+      initial ??
+      (await call("sheet_capture", { scopes: next, mode: display, source }))
         .structuredContent;
     const data = result.sheet;
     const decoded = await Promise.all(
@@ -917,42 +1117,62 @@ async function reload(
         decode(data.views[k], data.size, data.overlays?.[k]),
       ),
     );
-    Object.keys(views).forEach((key, i) => (frames[key] = decoded[i]));
     const changed = sheet && sheet.version !== data.version;
-    const cleared = changed && marks.length;
+    const switching = sheet?.source !== data.source;
+    const keep =
+      preserve && sheet
+        ? new Set([...selected].map((id) => identity(sheet, id)))
+        : new Set();
     if (changed) {
+      marks.forEach((mark, i) =>
+        expired.push({
+          version: sheet.version,
+          view: mark.view,
+          number: i + 1,
+          note: mark.note,
+        }),
+      );
+      historyLabels();
       marks = [];
       selected.clear();
-      if (
-        !preserve ||
-        sheet.span !== data.span ||
-        sheet.center.some((v, i) => v !== data.center[i])
-      ) {
-        for (const v in views) pan[v] = { x: 0, y: 0, zoom: 1 };
-        activate(activeView);
-      }
     }
+    if (switching) {
+      $("search").value = "";
+      hiddenBranches.clear();
+      setDrawing(false);
+    }
+    if (!preserve || switching) {
+      for (const v in views) pan[v] = { x: 0, y: 0, zoom: 1 };
+      activate(activeView);
+    }
+    Object.keys(views).forEach((key, i) => (frames[key] = decoded[i]));
     sheet = data;
     geometry?.reset(data);
-    rev = result.revision;
     mode = data.mode;
     scopes = data.scopes;
+    document.body.classList.toggle("plasticity", isCAD());
+    group("sources", source);
     const project = $("project");
-    project.textContent =
-      (data.file.split(/[\\/]/).pop() || t("未保存")) + "  /  " + data.scene;
+    project.textContent = isCAD()
+      ? data.file
+      : (data.file.split(/[\\/]/).pop() || t("未保存")) + "  /  " + data.scene;
     project.title = data.file + " · " + data.version;
     group("mode", scopes.some((s) => s.startsWith("object:")) ? mode : "");
     buildTree();
     if (changed && preserve) {
-      const keep = new Set(previous);
       for (const [id, row] of byId)
-        if (row.shown && keep.has(row.name)) selected.add(id);
+        if (row.shown && keep.has(identity(data, id))) selected.add(id);
     }
-    listMarks();
+    if (changed || !automatic) listMarks();
     paint();
-    status(cleared ? "截图版本已变，已清除旧标记" : hint);
+    if (isDrawing()) await cad.refresh();
+    else await geometry?.settle();
+    retryGeometry = false;
+    rev = result.revision;
+    status(perspective ? "透视模式 · 切回正交以添加批注" : hint);
   } catch (e) {
     status(e.message, true);
+    if (isDrawing()) $("cad-status").textContent = e.message;
   } finally {
     busy = false;
     $("submit").disabled = !sheet;
@@ -969,11 +1189,40 @@ function pointer(event, view) {
 }
 function pick(view, [x, y]) {
   const hit = geometry?.hits(view, [x, y]);
+  if (!hit && perspective) return 0;
   if (hit) return hit.values().next().value || 0;
   const n = sheet.size;
   return frames[view].ids[
     Math.min(n - 1, Math.floor(y * n)) * n + Math.min(n - 1, Math.floor(x * n))
   ];
+}
+function toggleFull(section) {
+  const from = section.getBoundingClientRect();
+  const full = section.classList.toggle("full");
+  if (!reduceMotion.matches) {
+    const to = section.getBoundingClientRect();
+    section.animate(
+      [
+        {
+          transformOrigin: "0 0",
+          transform:
+            "translate(" +
+            (from.left - to.left) +
+            "px," +
+            (from.top - to.top) +
+            "px) scale(" +
+            from.width / to.width +
+            "," +
+            from.height / to.height +
+            ")",
+          zIndex: 5,
+        },
+        { transformOrigin: "0 0", transform: "none", zIndex: 5 },
+      ],
+      { duration: 260, easing },
+    );
+  }
+  return full;
 }
 function setup(view) {
   const section = $(view),
@@ -985,38 +1234,15 @@ function setup(view) {
   expand.title = t("放大此视图");
   expand.onclick = () => {
     activate(view);
-    const from = section.getBoundingClientRect();
-    const full = section.classList.toggle("full");
-    if (!reduceMotion.matches) {
-      const to = section.getBoundingClientRect();
-      section.animate(
-        [
-          {
-            transformOrigin: "0 0",
-            transform:
-              "translate(" +
-              (from.left - to.left) +
-              "px," +
-              (from.top - to.top) +
-              "px) scale(" +
-              from.width / to.width +
-              "," +
-              from.height / to.height +
-              ")",
-            zIndex: 5,
-          },
-          { transformOrigin: "0 0", transform: "none", zIndex: 5 },
-        ],
-        { duration: 260, easing },
-      );
-    }
+    const full = toggleFull(section);
     expand.textContent = full ? "×" : "⛶";
-    expand.title = full ? t("恢复三视图") : t("放大此视图");
+    expand.title = full ? t("恢复四视图") : t("放大此视图");
   };
-  section.append(canvas, title, expand);
+  section.append(canvas, title, expand, document.createElement("output"));
   canvases[view] = canvas;
   pan[view] = { x: 0, y: 0, zoom: 1 };
   new ResizeObserver(() => draw(view)).observe(section);
+  canvas.onpointerenter = () => activate(view);
   canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onwheel = (e) => {
     e.preventDefault();
@@ -1097,7 +1323,14 @@ async function submit() {
   status("正在核对截图版本…");
   try {
     const result = await call("save_review", {
-      sheet: { version: sheet.version, scopes, mode, selected: names(), marks },
+      sheet: {
+        source: sheet.source,
+        version: sheet.version,
+        scopes,
+        mode,
+        selected: names(),
+        marks,
+      },
     });
     const ref = result.structuredContent.reference;
     const text = t("请用 Blender Visual 的 read_review 读取审阅 ") + ref;
@@ -1125,6 +1358,87 @@ async function submit() {
   }
 }
 for (const view in views) setup(view);
+const isCAD = () => sheet?.source === "plasticity";
+const isDrawing = () => document.body.classList.contains("drawing");
+const cad = plasticityViewer();
+$("projection").onclick = () => {
+  if (!geometry || busy || drag) return;
+  perspective = !perspective;
+  $("projection").setAttribute("aria-checked", String(perspective));
+  for (const b of $("tools").children)
+    b.disabled = perspective && b.value !== "pick";
+  if (perspective) {
+    tool = "pick";
+    group("tools", tool);
+  }
+  status(perspective ? "透视模式 · 切回正交以添加批注" : hint);
+  redraw();
+};
+let monitoring = true;
+function setDrawing(on) {
+  document.body.classList.toggle("drawing", on);
+  $("drawing-toggle").setAttribute("aria-checked", String(on));
+}
+$("monitor").onclick = (e) => {
+  monitoring = !monitoring;
+  e.currentTarget.classList.toggle("active", monitoring);
+  e.currentTarget.setAttribute("aria-pressed", String(monitoring));
+};
+$("drawing-toggle").onclick = async () => {
+  if (busy || !sheet) return;
+  setDrawing(!isDrawing());
+  if (isDrawing()) {
+    try {
+      await cad.refresh();
+    } catch (e) {
+      status(e.message, true);
+    }
+  } else redraw();
+};
+function switchSource(source, initial) {
+  return reload([], "isolate", initial, false, source);
+}
+for (const button of $("sources").children)
+  button.onclick = () => {
+    if (ready && !button.classList.contains("active"))
+      switchSource(button.value);
+  };
+const divider = $("divider"),
+  workspace = $("workspace");
+let preferredWidth = 310;
+function resizeList(width = preferredWidth) {
+  const max = Math.floor(workspace.clientWidth * 0.56);
+  const min = Math.min(196, max);
+  const value = Math.max(min, Math.min(max, Math.round(width)));
+  divider.setAttribute("aria-valuemin", min);
+  divider.setAttribute("aria-valuemax", max);
+  divider.setAttribute("aria-valuenow", value);
+  workspace.style.setProperty("--list-width", value + "px");
+  return value;
+}
+new ResizeObserver(() => resizeList()).observe(workspace);
+divider.onpointerdown = (e) => {
+  divider.setPointerCapture(e.pointerId);
+  e.preventDefault();
+};
+divider.onpointermove = (e) => {
+  if (divider.hasPointerCapture(e.pointerId))
+    preferredWidth = resizeList(
+      workspace.getBoundingClientRect().right - e.clientX - 3,
+    );
+};
+divider.onkeydown = (e) => {
+  if (["ArrowLeft", "ArrowRight"].includes(e.key)) {
+    e.preventDefault();
+    preferredWidth = resizeList(
+      +$("divider").getAttribute("aria-valuenow") +
+        (e.key === "ArrowLeft" ? 16 : -16),
+    );
+  }
+};
+divider.ondblclick = () => {
+  preferredWidth = resizeList(310);
+};
 $("language").onclick = () => {
   english = !english;
   try {
@@ -1133,6 +1447,8 @@ $("language").onclick = () => {
     // Storage is optional in embedded MCP Apps.
   }
   localizeTemplate();
+  cad.translate();
+  historyLabels();
   $("host").textContent = !geometry
     ? t("图像预览")
     : local
@@ -1143,7 +1459,7 @@ $("language").onclick = () => {
     const section = $(view);
     section.querySelector("span").firstChild.data = t(views[view][0]);
     section.querySelector("button").title = section.classList.contains("full")
-      ? t("恢复三视图")
+      ? t("恢复四视图")
       : t("放大此视图");
   }
   activate(activeView);
@@ -1156,7 +1472,7 @@ $("language").onclick = () => {
   }
   status(lastStatus.text, lastStatus.error, lastStatus.suffix);
 };
-$("refresh").onclick = () => reload();
+$("refresh").onclick = () => reload(scopes, mode, null, true);
 $("reset").onclick = () => {
   hiddenBranches.clear();
   reload([]);
@@ -1184,6 +1500,7 @@ for (const b of $("mode").children)
     reload([...visibility, ...next], b.value, null, true);
   };
 document.addEventListener("keydown", (e) => {
+  if (isDrawing() && e.target.tagName !== "INPUT") return cad.key(e);
   if (
     !e.ctrlKey &&
     !e.metaKey &&
@@ -1211,15 +1528,23 @@ async function boot() {
       async (items) =>
         (await call("geometry", { items })).structuredContent.items,
       redraw,
-      (message) => status(message, true),
+      (message) => {
+        retryGeometry = true;
+        status(message, true);
+      },
     );
   } catch (e) {
+    $("projection").disabled = true;
     $("host").textContent = t("图像预览");
     $("host").title = e.message;
   }
   if (local) {
     ready = true;
-    await reload([]);
+    const params = new URLSearchParams(
+      location.hash.slice(1).split("&").slice(1).join("&"),
+    );
+    if (params.get("source") === "plasticity") switchSource("plasticity");
+    else await reload(params.getAll("scope"));
   } else {
     window.addEventListener("message", (e) => {
       if (e.source !== parent || e.data?.jsonrpc !== "2.0") return;
@@ -1228,11 +1553,10 @@ async function boot() {
         pending.get(msg.id)(msg);
         pending.delete(msg.id);
       }
-      if (
-        msg.method === "ui/notifications/tool-result" &&
-        msg.params?._meta?.sheet
-      )
-        reload([], mode, msg.params._meta);
+      if (msg.method === "ui/notifications/tool-result") {
+        const meta = msg.params?._meta;
+        if (meta?.sheet) switchSource(meta.sheet.source, meta);
+      }
       if (msg.method === "ui/resource-teardown") {
         ready = false;
         parent.postMessage({ jsonrpc: "2.0", id: msg.id, result: {} }, "*");
@@ -1240,7 +1564,7 @@ async function boot() {
     });
     const init = await rpc("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "blender-visual", version: "1.1.0" },
+      appInfo: { name: "blender-visual", version: "1.2.0" },
       appCapabilities: { availableDisplayModes: ["fullscreen", "inline"] },
     });
     const caps = init.hostCapabilities;
@@ -1253,24 +1577,48 @@ async function boot() {
     notify("ui/notifications/initialized");
     notify("ui/notifications/size-changed", { height: 720 });
     setTimeout(() => {
-      if (!sheet && !busy) reload();
+      if (!isCAD() && !sheet && !busy) reload();
     }, 900);
   }
 }
-let polling = false;
-setInterval(async () => {
-  if (!ready || !sheet || busy || polling || document.hidden) return;
+let polling = false,
+  disconnected = false;
+async function poll() {
+  if (
+    !ready ||
+    busy ||
+    polling ||
+    document.hidden ||
+    drag ||
+    !sheet ||
+    (isCAD() && !monitoring)
+  )
+    return;
   polling = true;
+  const current = sheet;
   try {
-    const result = await call("sheet_revision");
-    if (result.structuredContent.revision !== rev && !busy) {
-      rev = result.structuredContent.revision;
-      await reload();
+    const { structuredContent: signal } = await call("sheet_revision", {
+      source: sheet.source,
+    });
+    if (current !== sheet || busy || signal.busy || document.hidden || drag)
+      return;
+    if (retryGeometry || signal.revision !== rev)
+      await reload(scopes, mode, null, true, sheet.source, true);
+    else if (disconnected) {
+      status(hint);
+      if (isDrawing()) await cad.refresh();
     }
+    disconnected = false;
   } catch (e) {
-    status(e.message, true);
+    if (current === sheet) {
+      disconnected = true;
+      status(e.message, true);
+      if (isDrawing()) $("cad-status").textContent = e.message;
+    }
   } finally {
     polling = false;
   }
-}, 3000);
+}
+setInterval(poll, 3000);
+document.addEventListener("visibilitychange", poll);
 boot().catch((e) => status(e.message, true));

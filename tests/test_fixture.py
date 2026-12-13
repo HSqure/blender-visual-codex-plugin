@@ -6,7 +6,7 @@ import unittest
 import zlib
 from pathlib import Path
 
-from context import Sheet, export, load_review
+from context import Mark, Sheet, export, load_review
 from review import PORT, capture, command
 
 
@@ -27,15 +27,25 @@ class Fixture(unittest.TestCase):
             left, top, right, bottom = data["views"][view]["ids"].getbbox()
             self.assertAlmostEqual(right - left, dims[0], delta=1)
             self.assertAlmostEqual(bottom - top, dims[1], delta=1)
+        iso = data["views"]["isometric"]["ids"].getbbox()
+        self.assertAlmostEqual(iso[2] - iso[0], 768 * 6 / 2**0.5 / data["span"], delta=2)
+        self.assertAlmostEqual(iso[3] - iso[1], 768 * 8 / 6**0.5 / data["span"], delta=2)
         gray = capture(data["scopes"], "context")
         self.assertEqual(gray["views"]["front"]["ids"].getextrema(), (0, 2))
-        sheet = Sheet(version=data["version"], scopes=data["scopes"])
+        sheet = Sheet(
+            version=data["version"],
+            scopes=data["scopes"],
+            marks=[Mark(view="front", coords=[0.5, 0.5], note="saved note")],
+        )
         ref = export(sheet)["reference"]
         command(f"""import os
 if os.getpid()!= {pid} or bpy.data.filepath != {str(path)!r}:
     raise RuntimeError('Unexpected Blender instance')
 bpy.data.objects['Cube'].scale.z=1.25
 bpy.context.view_layer.update()""")
-        self.assertFalse(load_review(ref)["current"])
+        saved = load_review(ref)
+        self.assertFalse(saved["current"])
+        self.assertIsNone(saved["marks"][0]["world"])
+        self.assertEqual(saved["marks"][0]["note"], "saved note")
         with self.assertRaisesRegex(ValueError, "过期"):
             export(sheet)

@@ -26,13 +26,19 @@ class Server(unittest.IsolatedAsyncioTestCase):
                 set(tools),
                 {
                     "geometry",
+                    "plasticity_capture",
                     "open_review",
+                    "inspect_review",
+                    "refresh_review",
                     "read_review",
                     "sheet_capture",
                     "sheet_revision",
                     "save_review",
                 },
             )
+            self.assertIn("source", tools["open_review"].inputSchema["properties"])
+            for name in ("inspect_review", "refresh_review"):
+                self.assertNotIn("ui", tools[name].meta or {})
             uri = tools["open_review"].meta["ui"]["resourceUri"]
             resource = (await session.read_resource(uri)).contents[0]
             self.assertIn("ui/update-model-context", resource.text)
@@ -41,10 +47,18 @@ class Server(unittest.IsolatedAsyncioTestCase):
             self.assertIn('id="language"', resource.text)
             self.assertIn("var BlenderVisual", resource.text)
             self.assertEqual(resource.mimeType, "text/html;profile=mcp-app")
+            if os.getenv("LIVE_PLASTICITY"):
+                inspection = await session.call_tool("inspect_review", {"source": "plasticity"})
+                self.assertFalse(inspection.isError, inspection.content[0])
+                self.assertEqual(sum(c.type == "image" for c in inspection.content), 4)
+                self.assertFalse(inspection.meta)
             if os.getenv("LIVE_BLENDER"):
                 result = await session.call_tool("open_review", {})
                 self.assertFalse(result.isError, result.content[0])
-                self.assertEqual(len(result.content), 7)
+                inspection = await session.call_tool("inspect_review", {})
+                self.assertEqual(len(inspection.content), 9)
+                signal = await session.call_tool("refresh_review", {})
+                self.assertFalse(signal.isError)
                 version = result.meta["sheet"]["version"]
                 obj = result.meta["sheet"]["objects"][0]
                 response = await session.call_tool(
@@ -60,11 +74,11 @@ class Server(unittest.IsolatedAsyncioTestCase):
                     {
                         "sheet": {
                             "version": version,
-                            "marks": [{"view": "front", "coords": [0.4, 0.4, 0.6, 0.6]}],
+                            "marks": [{"view": "isometric", "coords": [0.4, 0.4, 0.6, 0.6]}],
                         }
                     },
                 )
                 self.assertFalse(saved.isError, saved.content[0])
                 read = await session.call_tool("read_review", saved.structuredContent)
                 self.assertTrue(json.loads(read.content[0].text)["current"])
-                self.assertEqual(len(read.content), 9)
+                self.assertEqual(len(read.content), 11)

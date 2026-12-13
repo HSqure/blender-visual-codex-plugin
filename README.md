@@ -2,6 +2,32 @@
 
 **简体中文** · [English](README.en.md) · [下载 Windows 预构建包](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.1.0/blender-visual-codex-plugin-1.1.0-windows.zip) · [版本与校验值](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.1.0)
 
+## 1.2 开发版 · Blender 和 Plasticity
+
+上方下载链接对应已发布的 1.1.0。使用本页描述的四视口版本，请从当前源码目录运行 `.\install.ps1` 并重启 Codex。需要 Node.js 22、npm、uv、Python 3.11+ 和 Codex CLI。两个建模软件可以单独使用。
+
+- **Blender** 沿用下文的 Add-on。输入「打开 Blender 四视图」。
+- **Plasticity** 使用 [PlasticityMCP](https://github.com/ozymandi/PlasticityMCP) 的原生连接，实测 26.1.3。在 Codex 的 `config.toml` 中配置 `[mcp_servers.plasticity]`，`command` 指向 Node.js，`args` 的第一项是已编译的 `mcp-server/dist/index.js` 绝对路径，使用 `--catalog=full`。通过上游 `native_launch` 启动并用 `native_connect` 确认连接。保持一个目标窗口打开，输入「打开 Plasticity 四视图」。也可以运行 `.venv\Scripts\python.exe viewer.py --source plasticity`。查看器只连接已有实例。
+- **布局** 顶视、轴测、正视、右视共用右侧列表。拖动分隔条改变宽度。双击组件让四个视口各自聚焦。鼠标移入视口后按 F 或滚轮只操作该视口。
+- **投影** 右下角切换正交和透视。实体模式共用 Three.js 渲染和拾取。透视用于观察，切回正交后添加框注和标点。检查图和审阅引用始终使用正交投影。
+- **工程线稿** Plasticity 在右下角另有实体与工程线稿开关。线稿使用原生 SVG，支持隐藏线，限 Solid。实体模式读取 Solid 和 Sheet 的毫米三角网格，去掉共面三角形的对角线。边线来自离散网格，无法等同于所有原生 CAD 拓扑。每个实体单独导出到临时目录，大装配首次读取可能较慢。生成快照需要 OpenGL 3.3。
+- **更新** 查看器每 3 秒检查信号，页面隐藏时暂停。Plasticity 还检查历史和实体摘要，忙碌时等待。摘要相同的几何变化可以手动刷新。断开时保留上次画面。自动更新保留范围、隐藏、选中、场景树、平移、缩放和当前视口。过期批注的文字保留在本页历史里，重新标注后才能提交新坐标。
+
+![Plasticity 实体模式实测，右侧组件列表和右下角投影、工程线稿开关](docs/plasticity-zh.png)
+
+### Agent 什么时候调用哪个工具
+
+| 意图 | 工具 | 是否打开界面 |
+| --- | --- | --- |
+| 用户明确要求打开 | `open_review` | 仅首次打开 |
+| Agent 自检 | `inspect_review` | 否，返回四张 PNG 和场景信息 |
+| 完成一批修改或用户要求刷新 | `refresh_review` | 否，只写刷新信号 |
+| 读取旧批注 | `read_review` | 否，先确认 `current=true` |
+
+默认来源是 `blender`。Plasticity 使用 `source="plasticity"`，可用 `body_ids=[1, 2]` 指定检查对象。刷新仅传来源，由各页面自行保留范围。检查和刷新均不会启动浏览器。
+
+## Blender 安装与操作（截图来自 1.1.0）
+
 在 Blender 里打开场景，在三视图里框出细节，再让 Codex 对着同一个零件、同一处标记回答问题。默认只读，查看和批注不会改动 Blender 工程。
 
 ![实测截图，正视图放大到 448%，其余两视图保留整体位置](docs/review-zh.png)
@@ -55,11 +81,11 @@ codex mcp list
 | 操作 | 方法 |
 | --- | --- |
 | 选取 | 单击对象或列表行，拖框批量选择可见对象。视口中 Shift 加选，Ctrl 减选 |
-| 定位细小零件 | 搜索并选中，再按 F 或小键盘句点定位到当前视口 |
+| 定位细小零件 | 双击列表组件聚焦所有视口，F 或小键盘句点聚焦当前视口 |
 | 导航 | 滚轮围绕光标缩放，右键拖动平移。点百分比复位，右上角放大单个视口 |
 | 可见性 | 眼睛仅影响查看器。隔离选中只显示目标，高亮选中保留灰色周边，全部恢复场景范围 |
 | 设计反馈 | 使用框注或标点，填写设计意图。点附加到对话，或复制审阅引用后粘贴给 Codex |
-| 更新 | 手动修改 Blender 后点刷新。Agent 可再次调用 `open_review` 通知已打开页面刷新 |
+| 更新 | 手动修改 Blender 后点刷新。Agent 调用 `refresh_review` 通知已打开页面刷新 |
 
 ## MCP 接口
 

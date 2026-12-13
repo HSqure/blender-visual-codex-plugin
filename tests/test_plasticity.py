@@ -1,0 +1,117 @@
+import os
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+from plasticity import VIEWS, snapshot
+
+STATUS = {"connected": True, "undoDepth": 1, "window": {"targetId": "window", "title": "CAD"}}
+BODIES = {
+    "bodies": [
+        {"id": 3, "type": "Solid"},
+        {"id": 7, "type": "Wire"},
+        {"id": 8, "type": "Solid", "visible": False},
+    ]
+}
+
+
+class Drawing(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        async def respond(tool, **args):
+            if tool == "native_status":
+                return STATUS
+            if tool == "list_bodies":
+                return BODIES
+            self.assertEqual(tool, "export_drawing")
+            self.assertEqual(args["ids"], [3])
+            groups = "".join(
+                f'<g id="view-{v}" transform="translate({i * 20} 0)"><path class="visible" d="M5 5 L15 15"/><ellipse class="hidden" cx="10" cy="10" rx="1" ry="2"/></g>'
+                for i, v in enumerate(VIEWS)
+            )
+            Path(args["path"]).write_text(f'<svg xmlns="http://www.w3.org/2000/svg">{groups}</svg>')
+            return {
+                "heightMm": 20,
+                "widthMm": 80,
+                "views": [{"view": v, "sizeMm": [10, 10]} for v in VIEWS],
+            }
+
+        self.call = AsyncMock(side_effect=respond)
+
+    async def test_four_projections_and_hidden_layers(self):
+        result = await snapshot(self.call, [], "")
+        self.assertEqual(list(result["views"]), list(VIEWS))
+        self.assertTrue(
+            all(
+                "<ellipse" in v["hidden"] and "<path" in v["visible"]
+                for v in result["views"].values()
+            )
+        )
+
+    async def test_no_repeat_export_while_idle(self):
+        first = await snapshot(self.call, [], "")
+        self.call.reset_mock()
+        second = await snapshot(self.call, [], first["revision"])
+        self.assertNotIn("views", second)
+        self.assertNotIn("export_drawing", [c.args[0] for c in self.call.await_args_list])
+
+    async def test_missing_filter_never_falls_back_to_entire_scene(self):
+        with self.assertRaises(ValueError):
+            await snapshot(self.call, [7], "")
+
+    async def test_empty_document(self):
+        self.call.side_effect = [STATUS, {"bodies": []}]
+        result = await snapshot(self.call, [], "")
+        self.assertEqual(result["views"], {})
+
+    async def test_history_change_refreshes_even_with_same_bounds(self):
+        first = await snapshot(self.call, [], "")
+        with patch.dict(STATUS, undoDepth=2):
+            changed = await snapshot(self.call, [], first["revision"])
+        self.assertIn("views", changed)
+
+    async def test_mid_export_edit_discards_torn_drawing(self):
+        original = self.call.side_effect
+        statuses = iter([STATUS, dict(STATUS, undoDepth=7)])
+
+        async def change(tool, **args):
+            return next(statuses) if tool == "native_status" else await original(tool, **args)
+
+        self.call.side_effect = change
+        self.assertEqual(
+            await snapshot(self.call, [], "before"), {"busy": True, "revision": "before"}
+        )
+
+    async def test_busy_preserves_last_frame(self):
+        self.call.side_effect = None
+        self.call.return_value = {"busy": True, "connected": True}
+        self.assertTrue((await snapshot(self.call, [], ""))["busy"])
+
+
+@unittest.skipUnless(
+    os.getenv("LIVE_PLASTICITY"), "Needs a connected native Plasticity window with a visible Solid"
+)
+class LivePlasticity(unittest.TestCase):
+    def test_projection_and_reference(self):
+        from context import Mark, Sheet, export, load_review
+        from plasticity import bridge
+        from server import inspect_review, refresh_review
+
+        data = bridge.capture(kind="model")
+        sheet = data["sheet"]
+        self.assertEqual(set(sheet["views"]), set(VIEWS))
+        self.assertTrue(sheet["meshes"])
+        self.assertTrue(sheet["views"]["isometric"]["ids"].getbbox())
+        self.assertEqual(sheet["metersPerUnit"], 0.001)
+        saved = export(
+            Sheet(
+                version=sheet["version"],
+                source="plasticity",
+                marks=[Mark(view="isometric", coords=[0.5, 0.5])],
+            )
+        )
+        self.assertTrue(load_review(saved["reference"])["current"])
+        self.assertEqual(len(inspect_review(source="plasticity").content), 9)
+        self.assertEqual(bridge.capture(kind="check")["revision"], data["revision"])
+        refresh_review("plasticity")
+        self.assertNotEqual(bridge.capture(kind="check")["revision"], data["revision"])
+        self.assertEqual(set(bridge.capture()["views"]), set(VIEWS))

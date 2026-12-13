@@ -1,0 +1,191 @@
+"""Adapt Plasticity's millimetre, Z-up STL export to the shared review format."""
+
+import base64
+import hashlib
+import json
+import zlib
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import moderngl as gl
+import numpy as np
+from PIL import Image
+
+from review import AXES
+
+
+def packed(array):
+    return base64.b64encode(zlib.compress(array.tobytes(), 2)).decode()
+
+
+def mesh(path):
+    raw = path.read_bytes()
+    if len(raw) < 84 or len(raw) != 84 + 50 * int.from_bytes(raw[80:84], "little"):
+        raise ValueError("Invalid Plasticity binary STL")
+    triangles = np.frombuffer(raw, dtype="<3f4,(3,3)<f4,<u2", offset=84)["f1"]
+    if not len(triangles) or not np.isfinite(triangles).all():
+        raise ValueError("Empty or non-finite Plasticity mesh")
+    pts, index = np.unique(triangles.reshape(-1, 3), axis=0, return_inverse=True)
+    faces = index.astype("<u4").reshape(-1, 3)
+    # STL has no original edge IDs. Suppress coplanar tessellation diagonals.
+    normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-30)
+    pairs = np.sort(faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1)
+    edges, first, reverse, count = np.unique(
+        pairs, axis=0, return_index=True, return_inverse=True, return_counts=True
+    )
+    last = np.zeros_like(first)
+    np.maximum.at(last, reverse.ravel(), np.arange(len(pairs)))
+    cosine = (normals[first // 3] * normals[last // 3]).sum(axis=1)
+    edges = edges[(count != 2) | (cosine < 0.999999)]
+    lo, hi = pts.min(0).astype(float), pts.max(0).astype(float)
+    origin = (hi + lo) / 2
+    pts = (pts - origin).astype("<f4")
+    key = hashlib.blake2b(raw[84:], digest_size=16).hexdigest()
+    meta = {
+        "origin": origin.tolist(),
+        "extent": (hi - lo).tolist(),
+        "key": key,
+        "bytes": pts.nbytes + faces.nbytes + edges.nbytes,
+    }
+    return meta, pts, faces, edges
+
+
+def rasterize(parts, center, span, size=768):
+    # A standalone offscreen buffer supplies annotation depth and image fallbacks.
+    ctx = gl.create_standalone_context()
+    try:
+        program = ctx.program(
+            vertex_shader="""#version 330
+        in vec3 pos; uniform mat3 axes; uniform vec3 offset; uniform float scale;
+        void main(){gl_Position=vec4(axes*(pos+offset)*scale,1.);}
+        """,
+            fragment_shader="""#version 330
+        uniform float object_id; uniform float wire; uniform float resolution; out vec4 color;
+        void main(){
+          vec3 n=normalize(cross(dFdx(gl_FragCoord.xyz),dFdy(gl_FragCoord.xyz)));
+          n=normalize(vec3(n.xy*resolution,n.z));
+          float shade=.5+.43*dot(n,normalize(vec3(.46,-.68,.72)))+.06*n.z;
+          color=vec4(shade,object_id,gl_FragCoord.z,wire);
+        }""",
+        )
+        program["resolution"].value = size
+        program["scale"].value = 2 / span
+        fb = ctx.simple_framebuffer((size, size), components=4, dtype="f4")
+        fb.use()
+        ctx.enable(gl.DEPTH_TEST)
+        batches = []
+        for i, (meta, pts, faces, edges) in parts:
+            vbo = ctx.buffer(pts)
+            solid = ctx.simple_vertex_array(program, vbo, "pos", index_buffer=ctx.buffer(faces))
+            wire = (
+                ctx.simple_vertex_array(program, vbo, "pos", index_buffer=ctx.buffer(edges))
+                if edges.size
+                else None
+            )
+            batches.append((i, tuple(meta["origin"] - center), solid, wire))
+        views, overlays = {}, {}
+        for view, axes in AXES.items():
+            fb.clear()
+            program["axes"].write(np.array(axes, dtype="f").T.copy())
+            for layer in (0, 1):
+                program["wire"].value = float(layer)
+                ctx.depth_func = "<=" if layer else "<"
+                for i, offset, solid, wire in batches:
+                    program["offset"].value = offset
+                    program["object_id"].value = float(i)
+                    if not layer:
+                        solid.render(gl.TRIANGLES)
+                    elif wire:
+                        wire.render(gl.LINES)
+                pixels = np.frombuffer(fb.read(components=4, dtype="f4"), "f").reshape(
+                    size, size, 4
+                )[::-1]
+                if layer:
+                    overlays[view] = packed(pixels[:, :, 3].astype("u1"))
+                else:
+                    views[view] = {
+                        "shade": Image.fromarray((pixels[:, :, 0].clip(0, 1) * 255).astype("u1")),
+                        "ids": Image.fromarray(pixels[:, :, 1].astype("<u2")),
+                        "depth": Image.fromarray(
+                            np.rint(pixels[:, :, 2].clip(0, 1) * 65535).astype("<u2")
+                        ),
+                    }
+        return views, overlays
+    finally:
+        ctx.release()
+
+
+async def solid_sheet(call, data, scopes, mode):
+    children = []
+    objects = []
+    chosen = []
+    parts = []
+    meshes = {}
+    bounds = []
+    if len(data["bodies"]) > 65535:
+        raise ValueError("Too many Plasticity bodies")
+    with TemporaryDirectory(prefix="visual-mesh-") as directory:
+        for i, b in enumerate(data["bodies"], 1):
+            uid = b["id"]
+            name = f"#{uid} · {b.get('name') or b['type']}"
+            visible = b.get("visible", True)
+            children.append(
+                {"name": name, "id": i, "kind": "MESH", "visible": visible, "reviewable": True}
+            )
+            obj = {"name": name, "bodyId": uid, "identity": str(uid)}
+            objects.append(obj)
+            match = uid in data["ids"]
+            if not (match or mode == "context" and visible):
+                continue
+            path = Path(directory) / f"{uid}.stl"
+            await call("export_mesh", path=str(path), ids=[uid], angle=8)
+            part = mesh(path)
+            meta, pts, faces, edges = part
+            obj.update(meta)
+            bounds.extend(
+                [np.array(meta["origin"]) + sign * np.array(meta["extent"]) / 2 for sign in (-1, 1)]
+            )
+            if "hide:" + name in scopes:
+                continue
+            if match:
+                chosen.append(i)
+            parts.append((i, part))
+            meshes[meta["key"]] = {
+                "key": meta["key"],
+                "position": packed(pts),
+                "faces": packed(faces),
+                "edges": packed(edges),
+            }
+    if bounds:
+        lo, hi = np.min(bounds, axis=0), np.max(bounds, axis=0)
+    else:
+        lo, hi = np.zeros(3), np.ones(3)
+    span = max(float((np.abs(np.asarray(list(AXES.values()))) @ (hi - lo)).max()) * 1.18, 1e-5)
+    center = (lo + hi) / 2
+    views, overlays = rasterize(parts, center, span)
+    version = hashlib.sha256(
+        json.dumps([data["windowId"], objects, chosen, scopes, mode], sort_keys=True).encode()
+    ).hexdigest()[:24]
+    return {
+        "source": "plasticity",
+        "windowId": data["windowId"],
+        "file": data["title"],
+        "scene": "Plasticity",
+        "units": "mm",
+        "metersPerUnit": 0.001,
+        "axes": AXES,
+        "span": span,
+        "center": center.tolist(),
+        "size": 768,
+        "mode": mode,
+        "scopes": scopes,
+        "objects": objects,
+        "tree": {"kind": "scene", "name": "Plasticity", "visible": True, "children": children},
+        "chosen": chosen,
+        "drawn": [i for i, _ in parts],
+        "views": views,
+        "overlays": overlays,
+        "meshes": meshes,
+        "version": version,
+    }

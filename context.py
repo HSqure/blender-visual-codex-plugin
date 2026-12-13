@@ -15,16 +15,18 @@ from pydantic import BaseModel, Field
 from review import PORT, box_pixels, capture, png, unproject
 
 CACHE = Path.home() / ".cache" / "blender-visual" / str(PORT)
+Source = Literal["blender", "plasticity"]
 Mode = Literal["isolate", "context"]
 
 
 class Mark(BaseModel):
-    view: Literal["top", "front", "right"]
+    view: Literal["top", "front", "right", "isometric"]
     coords: list[float] = Field(min_length=2, max_length=4)
     note: str = Field(default="", max_length=500)
 
 
 class Sheet(BaseModel):
+    source: Source = "blender"
     version: str
     scopes: list[str] = []
     mode: Mode = "isolate"
@@ -43,6 +45,24 @@ def refresh():
     CACHE.mkdir(exist_ok=True, parents=True)
     (CACHE / "refresh").touch()
     return revision()
+
+
+def collect(source, scopes, mode, body_ids=None):
+    if source == "blender":
+        if body_ids:
+            raise ValueError("body_ids requires Plasticity")
+        rev = revision()
+        data = capture(scopes, mode)
+        data["source"] = "blender"
+        return rev, data
+    if source != "plasticity" or (body_ids and scopes):
+        raise ValueError("Use a single valid review source and scope")
+    from plasticity import bridge
+
+    result = bridge.capture(body_ids, kind="model", scopes=scopes, mode=mode)
+    if result.get("busy"):
+        raise RuntimeError("Plasticity is busy. Retry after the operation completes.")
+    return result["revision"], result["sheet"]
 
 
 def preview(data):
@@ -133,18 +153,19 @@ def make_context(data, sheet):
                 min(size, y1 + margin),
             )
         )
-    meta = {k: v for k, v in data.items() if k not in {"views", "overlays", "tree"}}
+    meta = {k: v for k, v in data.items() if k not in {"views", "overlays", "tree", "meshes"}}
     return {
         **meta,
         "selected": sheet.selected,
         "marks": marks,
-        "projection": "orthographic, axes = right/up/away, coords = normalized top-left, world = center pixel in Blender units",
+        "projection": "orthographic, axes = right/up/away, coords = normalized top-left, world = center pixel in "
+        + ("mm" if data.get("source") == "plasticity" else "Blender units"),
         "images": {name: png(image) for name, image in {**images, **details}.items()},
     }
 
 
 def export(sheet):
-    data = capture(sheet.scopes, sheet.mode)
+    _, data = collect(sheet.source, sheet.scopes, sheet.mode)
     if sheet.version != data["version"]:
         raise ValueError("截图已过期，请刷新并重新标记")
     result = make_context(data, sheet)
@@ -163,7 +184,11 @@ def load_review(reference):
         raise ValueError("无效的审阅编号")
     data = json.loads((CACHE / (reference + ".json")).read_text(encoding="utf8"))
     try:
-        data["current"] = data["version"] == capture(data["scopes"], data["mode"])["version"]
+        _, current = collect(data.get("source", "blender"), data["scopes"], data["mode"])
+        data["current"] = data["version"] == current["version"]
     except (OSError, RuntimeError, ValueError) as err:
         data.update(current=None, verificationError=str(err))
+    if data["current"] is not True:
+        for mark in data["marks"]:
+            mark.update(world=None, surface=None, expired=True)
     return data

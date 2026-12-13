@@ -76,7 +76,7 @@ print(json.dumps({o.name: o.visible_get() for o in bpy.context.scene.objects}))
         before = json.loads(command(STATE))
         data = capture()
         self.assertEqual(data["version"], capture()["version"])
-        self.assertEqual(list(data["views"]), ["top", "front", "right"])
+        self.assertEqual(list(data["views"]), ["top", "front", "right", "isometric"])
         first = data["objects"][0]["name"]
         scoped = capture(["object:" + first])
         self.assertEqual(scoped["chosen"], [1])

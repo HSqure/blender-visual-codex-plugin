@@ -169,6 +169,7 @@ def scene_tree(root, visible, nodes, layer):
         for obj in linked:
             objects[obj.name] = {
                 "name": obj.name,
+                "identity": str(obj.session_uid),
                 "kind": obj.type,
                 "visible": obj.name in visible,
                 "reviewable": obj.type in GEOMETRY and obj.name in layer.objects,
@@ -183,6 +184,7 @@ def scene_tree(root, visible, nodes, layer):
                 children.append(row)
         return {
             "name": "Scene Collection" if collection == root else collection.name,
+            "identity": str(collection.session_uid),
             "kind": "scene" if collection == root else "collection",
             "children": children,
         }
@@ -232,7 +234,15 @@ def capture():
         if not result:
             continue
         batch, lo, hi, meta = result
-        nodes.append({"name": obj.name, "groups": groups, "parents": parents, **meta})
+        nodes.append(
+            {
+                "identity": str(obj.session_uid),
+                "name": obj.name,
+                "groups": groups,
+                "parents": parents,
+                **meta,
+            }
+        )
         index = len(nodes)
         if match and obj.name not in hidden:
             chosen.append(index)
@@ -245,7 +255,9 @@ def capture():
     if len(nodes) > 65535:
         raise ValueError("对象数量超过 65535")
     lo, hi = np.min(bounds, axis=0), np.max(bounds, axis=0)
-    span = max(float(max(hi - lo)) * 1.18, 0.00001)
+    # Include the depth axis so all eight corners fit even in the isometric pass.
+    projected = np.abs(np.asarray(list(AXES.values()))) @ (hi - lo)
+    span = max(float(projected.max()) * 1.18, 0.00001)
     center = (hi + lo) / 2
     views, overlays = draw(shader, batches, center, span, ARGS["size"])
     return {

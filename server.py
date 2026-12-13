@@ -6,12 +6,24 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 
-from context import Mode, Sheet, export, load_review, make_context, preview, refresh, revision
-from review import capture, mesh_detail
+from context import (
+    Mode,
+    Sheet,
+    Source,
+    collect,
+    export,
+    load_review,
+    make_context,
+    preview,
+    refresh,
+    revision,
+)
+from plasticity import bridge, refresh_signal
+from review import mesh_detail
 from viewer import html as render_app
 
 mcp = FastMCP("Blender Visual")
-URI = "ui://blender-visual/review-v3"
+URI = "ui://blender-visual/review-v4"
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 APP = {"ui": {"visibility": ["app"]}}
 
@@ -19,7 +31,7 @@ APP = {"ui": {"visibility": ["app"]}}
 @mcp.resource(
     URI,
     name="design_sheet",
-    title="Blender 三视图 · Orthographic Views",
+    title="Blender / Plasticity 四视图 · Four Views",
     mime_type="text/html;profile=mcp-app",
     meta={
         "ui": {"prefersBorder": False},
@@ -57,17 +69,55 @@ def content(data):
 
 
 @mcp.tool(
-    title="打开 Blender 三视图 · Orthographic Views",
+    title="打开 Blender / Plasticity 四视图 · Four Views",
     annotations=READ,
     meta={"ui": {"resourceUri": URI}, "openai/ui": {"entrypoints": [{"type": "thread"}]}},
 )
-def open_review(scopes: list[str] | None = None, mode: Mode = "isolate") -> CallToolResult:
-    """Open the orthographic sheet. Scopes are collection:Name, parent:Name or object:Name. Empty = scene. Call after Blender edits to refresh open sheets."""
-    data = capture(scopes or [], mode)
-    result = make_context(data, Sheet(version=data["version"]))
+def open_review(
+    scopes: list[str] | None = None,
+    mode: Mode = "isolate",
+    source: Source = "blender",
+    body_ids: list[int] | None = None,
+) -> CallToolResult:
+    """Open the interactive viewer ONLY when explicitly requested by the user. Never use for self-checks or updates. Choose source blender or plasticity."""
+    rev, data = collect(source, scopes or [], mode, body_ids)
     return CallToolResult(
-        content=content(result), _meta={"sheet": preview(data), "revision": refresh()}
+        content=[
+            TextContent(
+                type="text", text=f"{source} · {data['scene']} · {len(data['drawn'])} components"
+            )
+        ],
+        _meta={"sheet": preview(data), "revision": rev},
     )
+
+
+@mcp.tool(annotations=READ)
+def inspect_review(
+    scopes: list[str] | None = None,
+    mode: Mode = "isolate",
+    source: Source = "blender",
+    body_ids: list[int] | None = None,
+) -> CallToolResult:
+    """Silent visual check for the agent. Returns top/front/right and isometric images plus scene data. Blender scopes: object:Name, collection:Name or parent:Name. Plasticity: use body_ids. No UI or refresh."""
+    _, data = collect(source, scopes or [], mode, body_ids)
+    result = make_context(data, Sheet(source=source, version=data["version"]))
+    return CallToolResult(content=content(result))
+
+
+@mcp.tool()
+def refresh_review(source: Source = "blender") -> dict[str, str]:
+    """After an edit batch, signal existing viewers. Never opens UI or collects geometry."""
+    if source == "plasticity":
+        refresh_signal()
+    else:
+        refresh()
+    return {"notified": source}
+
+
+@mcp.tool(annotations=READ, meta=APP)
+def plasticity_capture(body_ids: list[int], known_revision: str = "") -> dict[str, Any]:
+    """Refresh the Plasticity drawing only when the native scene changes."""
+    return bridge.capture(body_ids, known_revision)
 
 
 @mcp.tool(annotations=READ)
@@ -77,15 +127,17 @@ def read_review(reference: str) -> CallToolResult:
 
 
 @mcp.tool(annotations=READ, meta=APP)
-def sheet_capture(scopes: list[str], mode: Mode) -> dict[str, Any]:
+def sheet_capture(scopes: list[str], mode: Mode, source: Source = "blender") -> dict[str, Any]:
     """Capture the requested scope without changing Blender."""
-    rev = revision()
-    return {"sheet": preview(capture(scopes, mode)), "revision": rev}
+    rev, data = collect(source, scopes, mode)
+    return {"sheet": preview(data), "revision": rev}
 
 
 @mcp.tool(annotations=READ, meta=APP)
-def sheet_revision() -> dict[str, Any]:
-    """Read only the local refresh signal."""
+def sheet_revision(source: Source = "blender") -> dict[str, Any]:
+    """Read local signal and optional CAD change summary without capturing geometry."""
+    if source == "plasticity":
+        return bridge.capture(kind="check")
     return {"revision": revision()}
 
 

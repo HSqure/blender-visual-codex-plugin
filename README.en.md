@@ -2,6 +2,32 @@
 
 [简体中文](README.md) · **English** · [Download the Windows ZIP](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.1.0/blender-visual-codex-plugin-1.1.0-windows.zip) · [Release and checksums](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.1.0)
 
+## 1.2 development build · Blender and Plasticity
+
+The release links above point to 1.1.0. For the four-view build, run `.\install.ps1` from this checkout and restart Codex. Use Node.js 22, npm, uv, Python 3.11+ and Codex CLI. Either modeling application can run on its own.
+
+- **Blender** uses the add-on described below. Ask Codex to open the Blender viewer.
+- **Plasticity** uses [PlasticityMCP](https://github.com/ozymandi/PlasticityMCP) native access, tested on 26.1.3. In Codex `config.toml`, configure `[mcp_servers.plasticity]` with Node.js as `command` and the absolute compiled `mcp-server/dist/index.js` path followed by `--catalog=full` as `args`. Start Plasticity with the upstream `native_launch` tool and verify with `native_connect`. Keep one target window open. Ask Codex to open the Plasticity viewer or run `.venv\Scripts\python.exe viewer.py --source plasticity`. The viewer only attaches to a running instance.
+- **Layout** shows top, isometric, front and right views with a shared component list. Drag the divider to resize it. Double-click a component to frame it independently in all four panes. F and wheel zoom affect the current pane only.
+- **Projection** switches between orthographic and perspective at the bottom right. Both sources use the same Three.js renderer and picking. Return to orthographic mode for boxes and pins. Inspection images and saved references always use orthographic projection.
+- **Drawing** switches Plasticity solids to native SVG projections with optional hidden edges. The shaded view supports Solid and Sheet bodies. It reads millimetre meshes and removes coplanar diagonals. The remaining tessellated edges may differ from B-Rep topology. Per-body temporary exports can be slow on very large assemblies. Snapshots require OpenGL 3.3.
+- **Refresh** checks signals every three seconds while visible. Plasticity also checks history and body summaries and waits while busy. Use manual refresh if a change leaves the summary unchanged. A disconnect retains the last view. Updates retain scope, local visibility, selection, tree expansion, zoom, pan and active pane. Expired notes remain in the page history. Re-mark them to supply new coordinates.
+
+![Plasticity in perspective with a selected solid and the two mode switches](docs/plasticity-en.png)
+
+### Agent actions
+
+| Intent | Tool | UI effect |
+| --- | --- | --- |
+| User explicitly requests an interactive review | `open_review` | Open once |
+| Agent checks its work | `inspect_review` | Four PNGs and scene metadata, no UI |
+| Edit batch finished or user requests an update | `refresh_review` | Signal only, no capture or window |
+| Read a saved reference | `read_review` | No UI. Check `current=true` |
+
+The default source is `blender`. For CAD use `source="plasticity"` with optional `body_ids=[1, 2]` for inspection. Pass only the source to refresh. Each page keeps its own scope.
+
+## Blender setup and controls (1.1.0 screenshots)
+
 Open a scene in Blender, mark a detail in an orthographic view, and ask Codex about the exact part you selected. Reviewing and annotating leave your Blender project unchanged.
 
 ![Live Blender scene with one bracket highlighted in all views and the front view zoomed to 448%](docs/review-en.png)

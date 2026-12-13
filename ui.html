@@ -2,18 +2,27 @@
 <html lang="zh-CN">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>三视图 · Blender Visual</title>
+<title>四视图 · Blender Visual</title>
 <style>/*STYLE*/</style>
 <header>
   <svg width="24" height="26" viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 1 23 7 12 13 1 7Z M1 10 10.5 15.2V25L1 19.6Z M23 10 13.5 15.2V25L23 19.6Z"/></svg>
-  <b>三视图</b><span id="project">Blender Visual</span>
+  <b>四视图</b>
+  <div class="group" id="sources"><button class="active" value="blender">Blender</button><button value="plasticity">Plasticity</button></div>
+  <span id="project">Blender Visual</span>
   <span id="host"></span>
   <button id="language" type="button">EN</button>
-  <button id="refresh" title="重新读取 Blender 场景"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 20 20"><path d="M17 9a7 7 0 1 0 -1 5M17 3v6h-6"/></svg>刷新</button>
+  <button id="refresh" title="重新读取场景"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 20 20"><path d="M17 9a7 7 0 1 0 -1 5M17 3v6h-6"/></svg>刷新</button>
 </header>
-<main>
+<div id="workspace">
+<main id="model">
   <section id="top" aria-label="顶视图"></section>
-  <aside>
+  <section id="isometric" aria-label="轴测图"></section>
+  <section id="front" aria-label="正视图"></section>
+  <section id="right" aria-label="右视图"></section>
+</main>
+<main id="cad"></main>
+<div id="divider" role="separator" aria-orientation="vertical" aria-label="调整列表宽度" tabindex="0"></div>
+  <aside id="model-list">
     <div class="treebar">
       <button id="fold" title="折叠全部集合" aria-label="折叠全部集合"><svg viewBox="0 0 16 16"><path d="M3 3v10h4M3 8h4"/><path d="M1 1h4v3H1zM7 6h7v3H7zM7 11h7v3H7z"/></svg></button>
       <div class="search"><svg viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="5"/><path d="m10 10 5 5"/></svg><input id="search" type="search" aria-label="搜索集合或对象" placeholder="搜索" autocomplete="off" spellcheck="false"></div>
@@ -25,12 +34,13 @@
       <span id="selection"></span>
       <span>局部标记 <span id="count">0</span></span><button id="clear" disabled>清空</button>
     </div>
-    <div id="marks"></div>
+    <div id="marks"></div><div id="history"></div>
   </aside>
-  <section id="front" aria-label="正视图"></section>
-  <section id="right" aria-label="右视图"></section>
-</main>
-<footer>
+</div>
+<footer id="model-tools">
+  <button id="hidden-lines" class="active" aria-pressed="true">隐藏线</button>
+  <button id="cad-reset">复位全部</button>
+  <button id="monitor" class="active" aria-pressed="true">自动刷新</button>
  <div id="tools" class="group">
   <button class="active" value="pick" title="单击拾取，拖框多选，Shift 加选，Ctrl 减选"><svg viewBox="0 0 20 20"><path d="M3 2 17 10 10 11 7 17Z"/></svg>拾取</button>
   <button value="box" title="绘制局部批注框"><svg viewBox="0 0 20 20"><rect x="2" y="4" width="16" height="12" stroke-dasharray="4 2"/></svg>框注</button>
@@ -38,7 +48,12 @@
  </div>
  <div class="zoom"><button id="minus" aria-label="缩小">−</button><button id="zoom" title="恢复比例">100%</button><button id="plus" aria-label="放大">+</button></div>
  <button id="submit" disabled>复制审阅引用</button>
+ <div id="switches">
+ <button type="button" id="projection" role="switch" aria-checked="false"><span>正交</span><i></i><span>透视</span></button>
+ <button type="button" id="drawing-toggle" role="switch" aria-checked="false"><span>实体</span><i></i><span>工程线稿</span></button>
+ </div>
 </footer>
+<div id="cad-status" role="status"></div>
 <div id="info" role="status"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>

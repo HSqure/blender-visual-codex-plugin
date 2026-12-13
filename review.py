@@ -15,10 +15,12 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent
 PORT = int(os.getenv("BLENDER_PORT", "9876"))
 # Screen right, screen up, direction away from viewer. Blender world axes.
+a, b, c = 1 / math.sqrt(2), 1 / math.sqrt(6), 1 / math.sqrt(3)
 AXES = {
     "top": [[1, 0, 0], [0, 1, 0], [0, 0, -1]],
     "front": [[1, 0, 0], [0, 0, 1], [0, 1, 0]],
     "right": [[0, 1, 0], [0, 0, 1], [-1, 0, 0]],
+    "isometric": [[a, a, 0], [-b, b, 2 * b], [-c, c, -c]],
 }
 
 

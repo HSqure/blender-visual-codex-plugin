@@ -17,8 +17,22 @@ powershell -NoProfile -File tests/fixture.ps1 -Blender "C:\path\blender.exe" -Ad
 
 The fixture starts with factory settings, uses port 19876 and writes a test scene in output. The geometry edit test checks the process ID, port and project path before changing the fixture. Leave the default Blender port available for your regular session.
 
-After installing the plugin, run `.venv\Scripts\python.exe tests/probe_codex.py --capture` with a running Blender scene to check tool discovery, MCP Apps resource loading and the three returned images.
+After installing the plugin, run `.venv\Scripts\python.exe tests/probe_codex.py --capture` with a running Blender scene to check tool discovery, MCP Apps resource loading and the four returned images. Use `--plasticity` for CAD. Both probes use `inspect_review`.
 
 ## v1.0.0
 
 Validated on Windows with Blender 5.2.5 LTS (OpenGL), MCP for Blender add-on 2.5.2, Python 3.12 and Node.js 22. All 16 isolated tests passed. They cover orthographic dimensions, visibility, object IDs, mesh fingerprints, stale references, scene state and MCP stdio. The browser supports independent zoom and local visibility. Native UI availability and composer attachment depend on the host.
+
+## 1.2 lifecycle and Plasticity
+
+With Chrome and Codex CLI installed, run the isolated fixture after enabling the optional lifecycle test. Install Playwright into the ignored test directory. To include CAD, set `LIVE_PLASTICITY` only when a compatible Plasticity window with a visible Solid is available through native MCP.
+
+```powershell
+uv pip install --target output/lifecycle-deps playwright
+$env:PYTHONPATH = "$PWD\output\lifecycle-deps"
+$env:VISUAL_LIFECYCLE = '1'
+$env:LIVE_PLASTICITY = '1'
+powershell -NoProfile -File tests/fixture.ps1 -Blender "C:\path\blender.exe" -Addon "C:\path\addon.py"
+```
+
+The lifecycle test uses an ephemeral Codex app-server thread and a process-local MCP configuration pointed at the fixture. It calls open_review once, then uses inspect_review and refresh_review for ten geometry edits. A single monitored browser fallback checks page identity and count, focus, all four renderers, framing, hiding, collapsed branches, annotations and an injected capture failure. This does not observe the desktop shell's native pane count or OS foreground focus. Check those separately in Codex Desktop. The CAD test covers both MCP stdio and direct mesh, SVG and review round trips without editing the document.

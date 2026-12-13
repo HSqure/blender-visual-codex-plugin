@@ -41,15 +41,16 @@ with subprocess.Popen(
         for server in result["data"]:
             if "blender" in server["name"]:
                 print(server["name"], list(server["tools"]), server["resources"])
-        if "--capture" in sys.argv:
+        if "--capture" in sys.argv or "--plasticity" in sys.argv:
             thread = request("thread/start", {"ephemeral": True}, 3)["thread"]["id"]
             target = {"threadId": thread, "server": "blender-visual"}
             resource = request(
-                "mcpServer/resource/read", {**target, "uri": "ui://blender-visual/review-v3"}, 4
+                "mcpServer/resource/read", {**target, "uri": "ui://blender-visual/review-v4"}, 4
             )
             print("App HTML bytes:", len(resource["contents"][0]["text"].encode()))
+            args = {"source": "plasticity"} if "--plasticity" in sys.argv else {}
             result = request(
-                "mcpServer/tool/call", {**target, "tool": "open_review", "arguments": {}}, 5
+                "mcpServer/tool/call", {**target, "tool": "inspect_review", "arguments": args}, 5
             )
             if result.get("isError"):
                 raise RuntimeError(result["content"][0])

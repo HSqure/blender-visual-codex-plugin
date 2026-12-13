@@ -1,0 +1,253 @@
+"""Read-only Plasticity adapter. One local MCP session per viewer/server process."""
+
+import asyncio
+import atexit
+import hashlib
+import json
+import os
+import threading
+import tomllib
+from concurrent.futures import Future
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from xml.etree import ElementTree as ET
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.shared.exceptions import McpError
+
+# Load the native array and GL modules before FastMCP begins reading stdio on Windows.
+from cad_mesh import solid_sheet
+from context import CACHE
+
+VIEWS = ("top", "isometric", "front", "right")
+SVG = "{http://www.w3.org/2000/svg}"
+SHAPES = {"path": ("d",), "polyline": ("points",), "ellipse": ("cx", "cy", "rx", "ry", "transform")}
+
+
+def parameters():
+    home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+    try:
+        config = tomllib.loads((home / "config.toml").read_text("utf-8-sig"))
+        entry = config["mcp_servers"]["plasticity"]
+        command = entry["command"]
+        script = entry["args"][0]
+    except (OSError, KeyError, IndexError, tomllib.TOMLDecodeError) as exc:
+        raise RuntimeError(
+            "Configure PlasticityMCP in Codex first (mcp_servers.plasticity)."
+        ) from exc
+    if (
+        entry.get("enabled") is False
+        or Path(command).name.lower() not in ("node", "node.exe")
+        or not Path(script).is_absolute()
+        or not Path(script).is_file()
+        or Path(script).name != "index.js"
+    ):
+        raise RuntimeError("Enable PlasticityMCP with node and an absolute dist/index.js path.")
+    return StdioServerParameters(command=command, args=[script, "--catalog=full"])
+
+
+def drawing(path, info):
+    # Only accept native drawing primitives. No styles, links or scripts from the file.
+    root = ET.parse(path).getroot()
+    sizes = {v["view"]: v["sizeMm"] for v in info["views"]}
+    result = {}
+    # Upstream lays out bottom-aligned views with equal outer margins and double gaps.
+    margin = (info["heightMm"] - max(h for w, h in sizes.values())) / 2
+    left = margin
+    for name in VIEWS:
+        group = root.find(f"{SVG}g[@id='view-{name}']")
+        if group is None:
+            raise ValueError(f"Missing Plasticity projection: {name}")
+        width, height = sizes[name]
+        y = info["heightMm"] - margin - height
+        layers = {"visible": [], "hidden": []}
+        for el in group:
+            tag = el.tag.removeprefix(SVG)
+            if tag not in SHAPES:
+                continue
+            attrs = {k: el.attrib[k] for k in SHAPES[tag] if k in el.attrib}
+            layers[el.attrib["class"]].append(
+                ET.tostring(ET.Element(tag, attrs), encoding="unicode")
+            )
+        if not layers["visible"] or min(width, height) <= 0:
+            raise ValueError(f"Empty Plasticity projection: {name}")
+        result[name] = {
+            "sizeMm": [width, height],
+            "box": [left, y, width, height],
+            "transform": group.attrib["transform"],
+            **{k: "".join(v) for k, v in layers.items()},
+        }
+        left += width + 2 * margin
+    return result
+
+
+def refresh_signal():
+    """Notify other local viewers even if an edit preserved the geometry summary."""
+    CACHE.mkdir(exist_ok=True, parents=True)
+    (CACHE / "plasticity-refresh").touch()
+
+
+def signature(state, bodies, ids):
+    try:
+        signal = (CACHE / "plasticity-refresh").stat().st_mtime_ns
+    except FileNotFoundError:
+        signal = 0
+    keys = ("window", "undoDepth", "redoDepth", "bodyCount")
+    raw = json.dumps([signal, [state.get(k) for k in keys], bodies, ids], sort_keys=True)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mode="isolate"):
+    state = await call("native_status")
+    if not state.get("connected"):
+        await call("native_connect")
+        state = await call("native_status")
+    if state.get("busy"):
+        return {"busy": True, "revision": known_revision}
+    items = (await call("list_bodies"))["bodies"]
+    bodies = [
+        {k: v for k, v in b.items() if k != "selected"}
+        for b in items
+        if b["type"] == "Solid" or (kind != "drawing" and b["type"] == "Sheet")
+    ]
+    filters = sorted(body_ids) if kind == "drawing" else []
+    revision = signature(state, bodies, filters)
+    if kind == "check" or known_revision == revision:
+        return {"revision": revision}
+    available = {b["id"] for b in bodies}
+    if kind == "model":
+        labels = {f"#{b['id']} · {b.get('name') or b['type']}": b["id"] for b in bodies}
+        if body_ids:
+            scopes = ["object:" + name for name, i in labels.items() if i in body_ids]
+        else:
+            names = [s[7:] for s in scopes if s.startswith("object:")]
+            if not set(names) <= labels.keys():
+                raise ValueError("Solid unavailable. Select All to reset the filter.")
+            body_ids = [labels[name] for name in names]
+    if not set(body_ids) <= available:
+        raise ValueError("Solid unavailable. Select All to reset the filter.")
+    ids = sorted(set(body_ids)) or [b["id"] for b in bodies if b.get("visible", True)]
+    if kind == "model" and not body_ids:
+        ids.extend(i for name, i in labels.items() if "show:" + name in scopes and i not in ids)
+    data = {
+        "source": "plasticity",
+        "windowId": state["window"]["targetId"],
+        "revision": revision,
+        "title": state["window"]["title"],
+        "bodies": bodies,
+        "bodyIds": body_ids,
+        "ids": ids,
+        "units": "mm",
+        "views": {},
+    }
+    if kind == "model":
+        sheet = await solid_sheet(call, data, list(scopes), mode)
+        after = await call("native_status")
+        if after.get("busy") or signature(after, bodies, filters) != revision:
+            return {"busy": True, "revision": known_revision}
+        return {"revision": revision, "sheet": sheet}
+    if ids:
+        with TemporaryDirectory(prefix="visual-cad-") as directory:
+            path = Path(directory) / "views.svg"
+            info = await call(
+                "export_drawing", path=str(path), ids=ids, views=list(VIEWS), hiddenLines=True
+            )
+            after = await call("native_status")
+            if after.get("busy") or signature(after, bodies, filters) != revision:
+                return {"busy": True, "revision": known_revision}
+            data["views"] = drawing(path, info)
+    return data
+
+
+async def session(requests, request):
+    async with stdio_client(parameters()) as streams, ClientSession(*streams) as client:
+        await client.initialize()
+
+        async def call(tool, **args):
+            result = await client.call_tool(tool, args)
+            text = result.content[0].text
+            if result.isError:
+                raise RuntimeError(text)
+            return json.loads(text)
+
+        while request:
+            future, args = request
+            try:
+                async with asyncio.timeout(42):
+                    data = await snapshot(call, *args)
+            except (
+                McpError,
+                OSError,
+                RuntimeError,
+                ValueError,
+                KeyError,
+                IndexError,
+                TypeError,
+                ET.ParseError,
+            ) as exc:
+                future.set_exception(RuntimeError(str(exc) or "Plasticity capture timed out"))
+                return
+            future.set_result(data)
+            try:
+                request = await asyncio.wait_for(requests.get(), 60)
+            except TimeoutError:
+                return
+            if request is None:
+                requests.put_nowait(None)
+
+
+class Bridge:
+    """Serialize RPCs on one event loop shared by HTTP and FastMCP worker threads.
+
+    The SDK requires each stdio session to enter and exit on the same task.
+    Idle sessions release the child process after a minute.
+    """
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.thread = None
+
+    async def serve(self):
+        self.loop = asyncio.get_running_loop()
+        self.requests = asyncio.Queue()
+        self.ready.set()
+        while request := await self.requests.get():
+            try:
+                await session(self.requests, request)
+            except (ExceptionGroup, McpError, OSError, RuntimeError, ValueError, TypeError) as exc:
+                while isinstance(exc, ExceptionGroup):
+                    exc = exc.exceptions[0]
+                future = request[0]
+                if not future.done():
+                    future.set_exception(RuntimeError(f"Plasticity MCP: {exc}"))
+
+    def capture(self, body_ids=None, known_revision="", kind="drawing", scopes=(), mode="isolate"):
+        ids = body_ids if body_ids is not None else []
+        if not isinstance(ids, list) or any(type(i) != int or i < 0 for i in ids):
+            raise ValueError("Expected non-negative Plasticity body IDs")
+        with self.lock:
+            if not self.thread or not self.thread.is_alive():
+                self.ready = threading.Event()
+                self.thread = threading.Thread(
+                    target=lambda: asyncio.run(self.serve()), daemon=True
+                )
+                self.thread.start()
+                self.ready.wait()
+            future = Future()
+            self.loop.call_soon_threadsafe(
+                self.requests.put_nowait, (future, (ids, known_revision, kind, scopes, mode))
+            )
+            try:
+                return future.result(timeout=48)
+            except TimeoutError as exc:
+                raise RuntimeError("Plasticity MCP timed out") from exc
+
+    def close(self):
+        if self.thread and self.thread.is_alive():
+            self.loop.call_soon_threadsafe(self.requests.put_nowait, None)
+            self.thread.join(3)
+
+
+bridge = Bridge()
+atexit.register(bridge.close)

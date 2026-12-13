@@ -112,7 +112,10 @@ export function geometryViewer(fetchBatch, redraw, report) {
     wanted.clear();
     chosen = new Set(sheet.chosen);
     for (const view in sheet.axes) {
-      cameras[view] = new THREE.OrthographicCamera();
+      cameras[view] = {
+        ortho: new THREE.OrthographicCamera(),
+        perspective: new THREE.PerspectiveCamera(),
+      };
       delete ids[view];
     }
     parts = sheet.drawn.map((id) => ({ ...sheet.objects[id - 1], id }));
@@ -143,7 +146,9 @@ export function geometryViewer(fetchBatch, redraw, report) {
     }
     loading = true;
     try {
-      const items = await fetchBatch(batch);
+      const items = epoch.meshes
+        ? batch.map(({ key }) => epoch.meshes[key])
+        : await fetchBatch(batch);
       for (const item of items) {
         if (epoch !== data) break;
         const entry = await decode(item);
@@ -164,7 +169,7 @@ export function geometryViewer(fetchBatch, redraw, report) {
       }
     } catch (error) {
       if (data === epoch) {
-        failed = true;
+        failed = error;
         report(error.message);
       }
     } finally {
@@ -176,20 +181,34 @@ export function geometryViewer(fetchBatch, redraw, report) {
   function prepare(view, b, selection) {
     const { w, h, size, left, top } = b;
     const [right, up, away] = data.axes[view];
+    const absRight = right.map(Math.abs),
+      absUp = up.map(Math.abs);
+    const absAway = away.map(Math.abs);
     const scale = size / data.span;
     const offsetX = (w / 2 - left - size / 2) / scale,
       offsetY = (top + size / 2 - h / 2) / scale;
     const center = data.center.map(
       (c, i) => c + right[i] * offsetX + up[i] * offsetY,
     );
-    const camera = cameras[view];
-    camera.left = -w / (2 * scale);
-    camera.right = -camera.left;
-    camera.top = h / (2 * scale);
-    camera.bottom = -camera.top;
-    camera.near = 0;
-    camera.far = data.span * 2;
-    camera.position.fromArray(away).multiplyScalar(-data.span);
+    const distance = b.distance;
+    const camera = b.perspective
+      ? cameras[view].perspective
+      : cameras[view].ortho;
+    if (b.perspective) {
+      camera.fov = THREE.MathUtils.radToDeg(
+        2 * Math.atan(h / (2 * scale * distance)),
+      );
+      camera.aspect = w / h;
+      camera.near = distance * 0.1;
+    } else {
+      camera.left = -w / (2 * scale);
+      camera.right = -camera.left;
+      camera.top = h / (2 * scale);
+      camera.bottom = -camera.top;
+      camera.near = 0;
+    }
+    camera.far = distance * 2;
+    camera.position.fromArray(away).multiplyScalar(-distance);
     camera.up.fromArray(up);
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
@@ -199,14 +218,18 @@ export function geometryViewer(fetchBatch, redraw, report) {
     let missing = false;
     for (const p of parts) {
       const pos = p.origin.map((v, i) => v - center[i]);
-      const width = Math.abs(dot(p.extent, right)) * scale;
-      const height = Math.abs(dot(p.extent, up)) * scale;
+      const halfDepth = b.perspective ? dot(p.extent, absAway) / 2 : 0;
+      const depth = b.perspective ? dot(pos, away) : 0;
+      const farScale = 1 + (depth + halfDepth) / distance;
+      const width = dot(p.extent, absRight) * scale;
+      const height = dot(p.extent, absUp) * scale;
       if (
-        Math.abs(dot(pos, right)) * scale > (width + w) / 2 + 2 ||
-        Math.abs(dot(pos, up)) * scale > (height + h) / 2 + 2
+        Math.abs(dot(pos, right)) * scale > (width + w * farScale) / 2 + 2 ||
+        Math.abs(dot(pos, up)) * scale > (height + h * farScale) / 2 + 2
       )
         continue;
-      const priority = Math.max(width, height);
+      const priority =
+        Math.max(width, height) / (1 + (depth - halfDepth) / distance);
       if (priority < 0.75 && !selection.has(p.id)) continue;
       visible.push({
         name: p.name,
@@ -324,5 +347,19 @@ export function geometryViewer(fetchBatch, redraw, report) {
       }
     return found;
   }
-  return { reset, render, hits };
+  async function settle() {
+    // Only wait for currently visible geometry. A late edit can invalidate a mesh key.
+    while (
+      !failed &&
+      (loading ||
+        [...wanted.values()].some((list) =>
+          list.some((p) => !cache.has(p.key)),
+        ))
+    ) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    if (failed) throw failed;
+    redraw();
+  }
+  return { reset, render, hits, settle };
 }
