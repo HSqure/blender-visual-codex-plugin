@@ -1,6 +1,6 @@
 # Blender Visual for Codex
 
-[简体中文](README.md) · **English** · [Windows ZIP (1.2.0)](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip) · [Release and checksums](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0)
+[简体中文](README.md) · **English** · [Windows ZIP (1.3.0)](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.3.0/blender-visual-codex-plugin-1.3.0-windows.zip) · [Release and checksums](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.3.0)
 
 ## Introduction
 
@@ -10,6 +10,7 @@ Blender Visual displays top, front, right and isometric views of Blender and Pla
 
 | Version | Changes |
 | --- | --- |
+| [1.3.0](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.3.0) | Plasticity now displays reference meshes and the document’s folder tree. Solid views use warm and cool lighting, native edges and purple selection. Large meshes load in chunks. Retries keep the requested source, and retessellation alone no longer expires annotations. |
 | [1.2.0](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0) | Added Plasticity support, engineering drawings, an isometric view, perspective mode and a resizable component list. Double-click a part to frame it in all four views. Codex can inspect models in the background and refresh an existing viewer. |
 
 ## Screenshots
@@ -22,16 +23,20 @@ Selecting the front support in the component list highlights it in all four view
 
 ### Plasticity
 
-Turn on engineering drawings at the bottom right. Dashed lines in the isometric view show hidden edges.
+This mechanical foot has 27 solids. Expand **Ankle carrier** in the sidebar and select `01A · Split ankle cup`. The cup turns purple in the isometric view. Zoom in to inspect the bevel and the edges along the inner wall.
 
-![Plasticity engineering drawing with hidden edges](docs/plasticity-en.png)
+![Selected ankle cup and component tree in the Plasticity isometric view](docs/plasticity-en.png)
+
+Double-click a part in the list to frame it in all four views. The mouse wheel zooms only the view under the pointer.
+
+![Four views of the mechanical foot and its six Plasticity folders](docs/plasticity-four-en.png)
 
 ## Components
 
 | Application | Plugin | Purpose |
 | --- | --- | --- |
 | Blender | [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) | Provides local access to the scene |
-| Plasticity | [PlasticityMCP](https://github.com/ozymandi/PlasticityMCP) | Exports meshes and drawings |
+| Plasticity | [PlasticityMCP](https://github.com/ozymandi/PlasticityMCP) | Reads solids, sheets and reference meshes and exports drawings |
 | Codex | Blender Visual | Displays the model and sends selections and notes to Codex |
 
 Set up the connection for the application you use. You can reuse an existing MCP for Blender connection. Editing a model through Codex requires separate modeling tools.
@@ -56,7 +61,7 @@ Start Plasticity with `native_launch` and check the connection with `native_conn
 
 Install [Codex CLI](https://developers.openai.com/codex/cli/), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11+. Building from source also requires Node.js 22 and npm.
 
-Extract the [Windows package](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip). To build from source instead, clone this repository or extract the [source archive](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip). Open PowerShell in the folder containing `install.ps1` and run the following commands.
+Extract the [Windows package](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.3.0/blender-visual-codex-plugin-1.3.0-windows.zip). To build from source instead, clone this repository or extract the [source archive](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip). Open PowerShell in the folder containing `install.ps1` and run the following commands.
 
 ```powershell
 .\install.ps1
@@ -87,7 +92,7 @@ The installer registers the local marketplace `blender-visual-local` and stores 
 | Inspect | Double-click a part in the list to frame it independently in all four views. Press F or numpad period to frame it only in the view under the pointer. |
 | Navigate | Scroll to zoom around the pointer, right-drag to pan. Click the percentage to reset or maximize a view with the corner button. |
 | Visibility | Eye icons affect only the viewer. Isolate Selected hides surrounding parts. Highlight Selected dims them. All resets the scope. |
-| Component list | Drag the divider to change the width. |
+| Component list | Drag the divider to resize the list. Solids follow Plasticity folders. Imported meshes appear in a viewer-only `Reference Mesh` folder. The document hierarchy stays unchanged. |
 | Projection | Switch between orthographic and perspective at the bottom right. Use orthographic projection for boxes and pins. |
 | Drawing | In Plasticity, switch to the engineering drawing at the bottom right. Hidden lines can be toggled separately. |
 | Refresh | The viewer keeps the review scope, selection, visibility and framing of each view. |
@@ -107,7 +112,7 @@ Without MCP Apps, run `.venv\Scripts\python.exe fallback.py` to get the image pa
 
 Blender Visual runs fixed capture scripts through the Blender add-on. Three.js uses WebGL 2 and loads evaluated geometry on demand. Image preview is available without WebGL. The initial capture traverses the scene. Very large meshes are loaded whole. Some instance types are unsupported.
 
-Plasticity exports solids and sheets as triangle meshes in millimeters, one object at a time. Large assemblies may take longer to load. Mesh edges can differ from the CAD topology. Solid previews require OpenGL 3.3. Plasticity generates SVG drawings for solids only.
+Tested with Plasticity 26.1.3. Solid mode displays solids, sheets and reference meshes in millimeters. The viewer reads normals, edges and reference meshes through PlasticityMCP’s `dist/native/core.js`. Solids and sheets can fall back to STL when native surface data is unavailable. Some edges may be missing in that case. Reference meshes require the native interface. Engineering drawings support solids only. Solid snapshots require OpenGL 3.3.
 
 Visible pages check for refresh signals every three seconds. Plasticity also checks operation history and body information. Refresh manually if an edit leaves both unchanged. The last successful view stays visible during a connection outage.
 

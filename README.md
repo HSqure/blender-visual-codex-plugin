@@ -1,6 +1,6 @@
 # Blender Visual for Codex
 
-**简体中文** · [English](README.en.md) · [Windows 预构建包（1.2.0）](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip) · [版本与校验值](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0)
+**简体中文** · [English](README.en.md) · [Windows 预构建包（1.3.0）](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.3.0/blender-visual-codex-plugin-1.3.0-windows.zip) · [版本与校验值](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.3.0)
 
 ## 简介
 
@@ -10,6 +10,7 @@ Blender Visual 在 Codex 中显示 Blender 和 Plasticity 模型的顶视图、�
 
 | 版本 | 更新内容 |
 | --- | --- |
+| [1.3.0](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.3.0) | Plasticity 支持参考网格和工程分组，实体视图增加冷暖光、原生边线和紫色选中高亮。大网格分块加载，修复切换失败后重试目标错误、同一模型重复采集时批注误过期的问题。 |
 | [1.2.0](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0) | 支持 Plasticity 和工程线稿，增加轴测图、透视切换和右侧组件列表。双击零件可在四个视口中定位。Codex 可在后台检查模型并刷新现有窗口。 |
 
 ## 界面预览
@@ -22,16 +23,20 @@ Blender Visual 在 Codex 中显示 Blender 和 Plasticity 模型的顶视图、�
 
 ### Plasticity
 
-打开右下角的「工程线稿」，可在轴测图中查看虚线表示的隐藏边。
+下图是一个由 27 个实体组成的机械足。展开右侧的「踝座」文件夹，选中 `01A · Split ankle cup`，轴测图中对应的零件会变成紫色。放大后可以看清杯口的倒角和内壁边线。
 
-![Plasticity 的工程线稿与隐藏线](docs/plasticity-zh.png)
+![Plasticity 轴测视图中选中的踝座及右侧组件树](docs/plasticity-zh.png)
+
+双击列表中的零件，四个视口会分别定位。滚轮只缩放鼠标所在的视口。
+
+![Plasticity 机械足四视图及六个工程分组](docs/plasticity-four-zh.png)
 
 ## 插件组成
 
 | 安装位置 | 插件 | 用途 |
 | --- | --- | --- |
 | Blender | [MCP for Blender](https://github.com/ahujasid/mcp-for-blender) 的 [addon.py](https://raw.githubusercontent.com/ahujasid/mcp-for-blender/7bb410676253997ff174edc08a460f7e49baeeea/addon.py) | 提供访问 Blender 场景的本地接口 |
-| Plasticity | [PlasticityMCP](https://github.com/ozymandi/PlasticityMCP) | 读取实体和曲面，导出网格及工程线稿 |
+| Plasticity | [PlasticityMCP](https://github.com/ozymandi/PlasticityMCP) | 读取实体、曲面和参考网格，导出工程线稿 |
 | Codex | Blender Visual | 显示模型，并将对象选择和批注信息传递给 Codex |
 
 根据使用的建模软件配置相应的接口即可。如果已经在使用 MCP for Blender，可以直接复用已有连接。通过 Codex 编辑模型需要单独配置相应的编辑工具。
@@ -56,7 +61,7 @@ MCP for Blender 的服务端口具有脚本执行权限，应当仅供本机访�
 
 安装前需要准备 [Codex CLI](https://developers.openai.com/codex/cli/)、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Python 3.11+。
 
-下载并解压 [Windows 预构建包](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.2.0/blender-visual-codex-plugin-1.2.0-windows.zip)，在包含 `install.ps1` 的目录中打开 PowerShell。也可以克隆本仓库或[下载当前源码](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip)后解压，源码安装还需要 Node.js 22 和 npm。两种安装方式均执行以下命令。
+下载并解压 [Windows 预构建包](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.3.0/blender-visual-codex-plugin-1.3.0-windows.zip)，在包含 `install.ps1` 的目录中打开 PowerShell。也可以克隆本仓库或[下载当前源码](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip)后解压，源码安装还需要 Node.js 22 和 npm。两种安装方式均执行以下命令。
 
 ```powershell
 .\install.ps1
@@ -87,7 +92,7 @@ codex mcp list
 | --- | --- |
 | 选取 | 在视口或场景树中单击对象，也可以通过拖框批量选择可见对象。在视口中使用 Shift 加选，Ctrl 减选 |
 | 定位零件 | 双击组件列表中的对象，四个视口分别按各自的投影范围缩放。按 F 或小键盘句点只定位当前视口 |
-| 组件列表 | 拖动视口与列表之间的分隔条调整宽度 |
+| 组件列表 | 拖动分隔条调整宽度。Plasticity 的实体按工程分组显示，导入的参考网格统一放在查看器的 `Reference Mesh` 组内，不改变工程结构 |
 | 投影 | 在右下角切换正交和透视。框注和标点使用正交投影 |
 | 工程线稿 | 在 Plasticity 模式下，通过右下角的开关切换实体和工程线稿。线稿可单独控制隐藏线的显示 |
 | 导航 | 使用滚轮以光标位置为中心缩放，按住右键拖动视图。点击缩放百分比可复位视图，也可以通过右上角的按钮单独放大当前视口 |
@@ -110,7 +115,7 @@ codex mcp list
 
 Blender Visual 通过原版 Add-on 提供的脚本接口运行本项目随附的固定场景采集脚本，采集过程仅访问本机 Blender，不向 Codex 提供任意代码执行接口。原版 Add-on 的服务端口应保留在本地网络回环地址。
 
-Plasticity 的实体模式使用以毫米为单位的三角网格，支持 Solid 和 Sheet。网格按对象逐个导出，大型装配首次加载可能较慢。网格边线与原始 CAD 拓扑可能有差异。工程线稿由 Plasticity 直接生成 SVG，目前仅支持 Solid。生成实体快照需要 OpenGL 3.3。
+实测版本为 Plasticity 26.1.3。实体模式支持 Solid、Sheet 和 Reference Mesh，单位为毫米。查看器通过 PlasticityMCP 的 `dist/native/core.js` 读取曲面法线、边线和参考网格。缺少原生曲面数据时，实体和曲面可回退至 STL，部分边线可能缺失。参考网格需要原生接口。工程线稿仅支持 Solid，实体快照需要 OpenGL 3.3。
 
 查看器每 3 秒检查一次刷新信号，页面隐藏时暂停。Plasticity 还会检查操作历史和实体信息。如果修改没有改变这些信息，可以手动刷新。连接中断时保留上次成功读取的画面。
 
