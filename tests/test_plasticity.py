@@ -69,6 +69,39 @@ class Drawing(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hidden["drawn"], [])
         self.assertEqual(shown["tree"], hidden["tree"])
 
+    async def test_review_tracks_native_edits_not_stl_diagonals(self):
+        import numpy as np
+
+        from cad_mesh import solid_sheet, triangle_mesh
+
+        data = {
+            "windowId": "window",
+            "title": "CAD",
+            "ids": [3],
+            "bodies": [{"id": 3, "type": "Solid"}],
+            "history": [1, 0],
+        }
+        pts = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], dtype="<f4")
+
+        async def build(indices):
+            part = triangle_mesh(pts[indices])
+            with (
+                patch("cad_mesh.mesh", return_value=part),
+                patch("cad_mesh.rasterize", return_value=({}, {})),
+            ):
+                return await solid_sheet(AsyncMock(), data, [], "isolate", AsyncMock())
+
+        first = await build([[0, 1, 2], [2, 3, 0]])
+        alternate = [[1, 2, 3], [3, 0, 1]]
+        second = await build(alternate)
+        self.assertNotEqual(first["meshes"].keys(), second["meshes"].keys())
+        self.assertEqual(first["version"], second["version"])
+        data["history"] = [2, 0]
+        self.assertNotEqual(first["version"], (await build(alternate))["version"])
+        data["history"] = [1, 0]
+        pts[0, 0] = 0.25
+        self.assertNotEqual(first["version"], (await build(alternate))["version"])
+
     async def asyncSetUp(self):
         async def respond(tool, **args):
             if tool == "native_status":

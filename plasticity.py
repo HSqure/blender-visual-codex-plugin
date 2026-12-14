@@ -158,6 +158,7 @@ async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mo
         "views": {},
     }
     if kind == "model":
+        data["history"] = [state.get("undoDepth"), state.get("redoDepth")]
 
         async def read_references(target, refs):
             return await reference_triangles(parameters(), target, refs)

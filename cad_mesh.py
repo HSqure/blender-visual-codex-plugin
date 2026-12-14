@@ -178,6 +178,7 @@ async def solid_sheet(call, data, scopes, mode, read_references):
     chosen = []
     parts = []
     meshes = {}
+    review_keys = []
     bounds = []
     if len(data["bodies"]) > 65535:
         raise ValueError("Too many Plasticity bodies")
@@ -222,6 +223,14 @@ async def solid_sheet(call, data, scopes, mode, read_references):
                 part = mesh(path)
             meta, pts, faces, edges = part
             obj.update(meta)
+            # Repeated STL exports can reorder faces and flip facet diagonals.
+            # Keep exact mesh keys for transport, but identify CAD reviews by
+            # native state and sorted vertices. Reference triangles are authored.
+            if b["type"] == "Reference":
+                review_keys.append(meta["key"])
+            else:
+                vertices = hashlib.blake2b(pts.tobytes(), digest_size=16).hexdigest()
+                review_keys.append([uid, meta["origin"], vertices, len(faces)])
             bounds.extend(
                 [np.array(meta["origin"]) + sign * np.array(meta["extent"]) / 2 for sign in (-1, 1)]
             )
@@ -243,9 +252,16 @@ async def solid_sheet(call, data, scopes, mode, read_references):
     span = max(float((np.abs(np.asarray(list(AXES.values()))) @ (hi - lo)).max()) * 1.18, 1e-5)
     center = (lo + hi) / 2
     views, overlays = rasterize(parts, center, span)
-    version = hashlib.sha256(
-        json.dumps([data["windowId"], objects, chosen, scopes, mode], sort_keys=True).encode()
-    ).hexdigest()[:24]
+    identity = [
+        data["windowId"],
+        data.get("history"),
+        data["bodies"],
+        review_keys,
+        chosen,
+        scopes,
+        mode,
+    ]
+    version = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
     return {
         "source": "plasticity",
         "windowId": data["windowId"],
