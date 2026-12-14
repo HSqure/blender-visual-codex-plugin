@@ -121,44 +121,114 @@ def rasterize(parts, center, span, size=768):
         ctx.release()
 
 
-async def reference_triangles(params, target, refs):
+def native_surface(points, normals, faces, lines):
+    """Keep split normals at seams and separate edge endpoints from face vertices."""
+    if (
+        not faces.size
+        or points.shape != normals.shape
+        or len(lines) % 2
+        or faces.max() >= len(points)
+        or not all(np.isfinite(a).all() for a in (points, normals, lines))
+    ):
+        raise ValueError("Invalid Plasticity surface buffers")
+    lo, hi = points.min(0).astype(float), points.max(0).astype(float)
+    origin = (lo + hi) / 2
+    pts = (np.concatenate((points, lines)) - origin).astype("<f4")
+    edges = np.arange(len(points), len(pts), dtype="<u4").reshape(-1, 2)
+    smooth = np.concatenate((normals, np.zeros_like(lines)))
+    digest = hashlib.blake2b(digest_size=16)
+    for array in (pts, faces, edges, smooth):
+        digest.update(array.tobytes())
+    meta = {
+        "origin": origin.tolist(),
+        "extent": (hi - lo).tolist(),
+        "key": digest.hexdigest(),
+        "bytes": pts.nbytes + faces.nbytes + edges.nbytes + smooth.nbytes,
+    }
+    return (meta, pts, faces, edges), smooth
+
+
+async def native_geometry(params, target, bodies):
     core = Path(params.args[0]).parent / "native" / "core.js"
     if not core.is_file():
+        if not any(b["type"] == "Reference" for b in bodies):
+            return {}
         raise RuntimeError("Reference meshes require PlasticityMCP dist/native/core.js")
     process = await asyncio.create_subprocess_exec(
         params.command,
         str(Path(__file__).with_name("reference_mesh.mjs")),
         str(core),
         target,
-        *(r["id"][1:] for r in refs),
+        stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
     try:
-        output, error = await process.communicate()
+        output, error = await process.communicate(json.dumps([b["id"] for b in bodies]).encode())
     finally:
         if process.returncode is None:
             process.kill()
             await process.wait()
     if process.returncode:
         raise RuntimeError(
-            "Plasticity reference capture failed: " + error.decode(errors="replace")[:600]
+            "Plasticity geometry capture failed: " + error.decode(errors="replace")[:600]
         )
     result = {}
-    for ref, line in zip(refs, output.splitlines(), strict=True):
-        raw = b"".join(base64.b64decode(chunk, validate=True) for chunk in json.loads(line))
-        if len(raw) != ref["triangles"] * 36:
-            raise ValueError(f"Reference mesh changed during capture: {ref['id']}")
-        result[ref["id"]] = np.frombuffer(raw, dtype="<f4").reshape(-1, 3, 3)
+    for body, line in zip(bodies, output.splitlines(), strict=True):
+        chunks = json.loads(line)
+        uid = body["id"]
+        if body["type"] == "Reference":
+            raw = b"".join(base64.b64decode(chunk, validate=True) for chunk in chunks)
+            if len(raw) != body["triangles"] * 36:
+                raise ValueError(f"Reference mesh changed during capture: {uid}")
+            result[uid] = np.frombuffer(raw, dtype="<f4").reshape(-1, 3, 3)
+        elif chunks is not None:
+            result[uid] = native_surface(
+                *(
+                    np.frombuffer(base64.b64decode(chunk, validate=True), dtype=dtype).reshape(
+                        -1, 3
+                    )
+                    for chunk, dtype in zip(chunks, ("<f4", "<f4", "<u4", "<f4"), strict=True)
+                )
+            )
     return result
 
 
-def component_tree(nodes):
+def component_tree(nodes, groups=()):
     # Virtual folder only. Native IDs are integers, reference IDs are prefixed with R.
     bodies, references = [], []
     for node in nodes:
         target = references if node["identity"].startswith("R") else bodies
         target.append(node)
+    # Native body IDs and reference IDs overlap. Only bodies follow the CAD tree.
+    remaining = {node["identity"]: node for node in bodies}
+    folders = {group["id"]: group for group in groups}
+
+    def members(group):
+        children = []
+        for uid in group.get("groupIds", []):
+            folder = folders.pop(uid, None)
+            if not folder:
+                continue
+            nested = members(folder)
+            if nested:
+                children.append(
+                    {
+                        "kind": "collection",
+                        "identity": f"group:{uid}",
+                        "name": folder.get("name") or f"Group {uid}",
+                        "visible": folder.get("visible", True),
+                        "children": nested,
+                    }
+                )
+        for uid in group.get("bodyIds", []):
+            node = remaining.pop(str(uid), None)
+            if node:
+                children.append(node)
+        return children
+
+    bodies = members(folders.pop(0, {}))
+    bodies.extend(remaining.values())
     if references:
         bodies.append(
             {
@@ -172,7 +242,7 @@ def component_tree(nodes):
     return bodies
 
 
-async def solid_sheet(call, data, scopes, mode, read_references):
+async def solid_sheet(call, data, scopes, mode, read_geometry):
     children = []
     objects = []
     chosen = []
@@ -183,13 +253,12 @@ async def solid_sheet(call, data, scopes, mode, read_references):
     if len(data["bodies"]) > 65535:
         raise ValueError("Too many Plasticity bodies")
     included = set(data["ids"])
-    refs = [
+    visible_bodies = [
         b
         for b in data["bodies"]
-        if b["type"] == "Reference"
-        and (b["id"] in included or mode == "context" and b.get("visible", True))
+        if b["id"] in included or mode == "context" and b.get("visible", True)
     ]
-    triangles = await read_references(data["windowId"], refs) if refs else {}
+    buffers = await read_geometry(data["windowId"], visible_bodies) if visible_bodies else {}
     with TemporaryDirectory(prefix="visual-mesh-") as directory:
         for i, b in enumerate(data["bodies"], 1):
             uid = b["id"]
@@ -215,8 +284,11 @@ async def solid_sheet(call, data, scopes, mode, read_references):
             match = uid in included
             if not (match or mode == "context" and visible):
                 continue
-            if uid in triangles:
-                part = triangle_mesh(triangles.pop(uid))
+            normals = None
+            if b["type"] == "Reference":
+                part = triangle_mesh(buffers.pop(uid))
+            elif uid in buffers:
+                part, normals = buffers.pop(uid)
             else:
                 path = Path(directory) / f"{uid}.stl"
                 await call("export_mesh", path=str(path), ids=[uid], angle=8)
@@ -229,7 +301,9 @@ async def solid_sheet(call, data, scopes, mode, read_references):
             if b["type"] == "Reference":
                 review_keys.append(meta["key"])
             else:
-                vertices = hashlib.blake2b(pts.tobytes(), digest_size=16).hexdigest()
+                vertices = hashlib.blake2b(
+                    np.unique(pts, axis=0).tobytes(), digest_size=16
+                ).hexdigest()
                 review_keys.append([uid, meta["origin"], vertices, len(faces)])
             bounds.extend(
                 [np.array(meta["origin"]) + sign * np.array(meta["extent"]) / 2 for sign in (-1, 1)]
@@ -245,6 +319,8 @@ async def solid_sheet(call, data, scopes, mode, read_references):
                 "faces": packed(faces),
                 "edges": packed(edges),
             }
+            if normals is not None:
+                meshes[meta["key"]]["normals"] = packed(normals)
     if bounds:
         lo, hi = np.min(bounds, axis=0), np.max(bounds, axis=0)
     else:
@@ -280,7 +356,7 @@ async def solid_sheet(call, data, scopes, mode, read_references):
             "kind": "scene",
             "name": "Plasticity",
             "visible": True,
-            "children": component_tree(children),
+            "children": component_tree(children, data.get("groups", ())),
         },
         "chosen": chosen,
         "drawn": [i for i, _ in parts],

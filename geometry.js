@@ -4,20 +4,53 @@ import * as THREE from "three";
 // are rebased at the current view centre before converting to GPU floats.
 const vertexShader = `
 varying vec3 viewPos;
+varying vec3 surfaceNormal;
 varying vec3 tag;
 void main(){
   vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);
   viewPos=p.xyz;
+  surfaceNormal=normalMatrix*normal;
   tag=instanceColor;
   gl_Position=projectionMatrix*p;
 }`;
 const fragmentShader = `
 varying vec3 viewPos;
+varying vec3 surfaceNormal;
 varying vec3 tag;
 uniform bool picking;
+uniform bool cad;
+uniform bool perspective;
+// A cool softbox on the left, warm ceiling and a dark right-hand bounce.
+vec3 studio(vec3 n){
+  vec3 eye=perspective ? normalize(-viewPos) : vec3(0.,0.,1.);
+  if(dot(n,eye)<0.) n=-n;
+  vec3 r=reflect(-eye,n);
+  float key=smoothstep(-.76,1.,dot(n,normalize(vec3(-.9,.36,.5))));
+  float band=exp(-7.*pow(abs(r.x+.76),2.)-2.8*pow(abs(r.y-.21),2.));
+  float rim=pow(1.-max(0.,dot(n,eye)),3.);
+  vec3 c=mix(vec3(.15,.147,.157),vec3(.53,.56,.60),key);
+  c+=vec3(.24,.245,.25)*band;
+  c+=vec3(.24,.25,.26)*smoothstep(.62,1.,-r.y);
+  c+=vec3(.11,.12,.13)*rim;
+  float warm=smoothstep(.58,.96,n.y);
+  c=mix(c,vec3(.80,.685,.58)+.09*r.z,warm*.92);
+  c+=vec3(.22,.16,.10)*smoothstep(.87,1.,r.y);
+  // Smooth silhouettes have no topological edge. Fade to ink at grazing angles.
+  float facing=dot(n,eye);
+  float width=min(.22,1.6*fwidth(facing));
+  return mix(vec3(.065),c,smoothstep(0.,max(.001,width),facing));
+}
 void main(){
   if(picking){gl_FragColor=vec4(tag.xy,0.,1.);return;}
   vec3 n=normalize(cross(dFdx(viewPos),dFdy(viewPos)));
+  if(cad){
+    if(dot(surfaceNormal,surfaceNormal)>.001) n=normalize(surfaceNormal);
+    vec3 color=studio(n);
+    if(tag.z<.5)color=mix(vec3(.13),color,.35);
+    if(tag.z>1.5)color=mix(color,vec3(.53,.26,1.),.52);
+    gl_FragColor=vec4(color,1.);
+    return;
+  }
   float light=dot(n,normalize(vec3(-.46,.68,.72)));
   float shade=clamp(.50+.43*light+.06*n.z,0.,1.);
   vec3 color=vec3(.2+shade*.667);
@@ -35,10 +68,11 @@ async function unpack(text, Type) {
 }
 
 async function decode(item) {
-  const [points, faces, edges] = await Promise.all([
+  const [points, faces, edges, normals] = await Promise.all([
     unpack(item.position, Float32Array),
     unpack(item.faces, Uint32Array),
     unpack(item.edges, Uint32Array),
+    item.normals && unpack(item.normals, Float32Array),
   ]);
   const position = new THREE.BufferAttribute(points, 3);
   function indexed(array) {
@@ -47,10 +81,18 @@ async function decode(item) {
     g.setIndex(new THREE.BufferAttribute(array, 1));
     return g;
   }
+  const solid = indexed(faces);
+  if (normals)
+    solid.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
   return {
-    solid: indexed(faces),
+    solid,
+    nativeEdges: !!normals,
     wire: indexed(edges),
-    bytes: points.byteLength + faces.byteLength + edges.byteLength,
+    bytes:
+      points.byteLength +
+      faces.byteLength +
+      edges.byteLength +
+      (normals?.byteLength ?? 0),
   };
 }
 
@@ -69,12 +111,18 @@ export function geometryViewer(fetchBatch, redraw, report) {
     vertexShader,
     fragmentShader,
     side: THREE.DoubleSide,
-    uniforms: { picking: { value: false } },
+    uniforms: {
+      picking: { value: false },
+      cad: { value: false },
+      perspective: { value: false },
+    },
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
   });
   const stroke = new THREE.LineBasicMaterial({ color: 0xff9900 });
+  const ink = new THREE.LineBasicMaterial({ color: 0x101015 });
+  const purple = new THREE.LineBasicMaterial({ color: 0xb995ff });
   const cameras = {},
     ids = {},
     cache = new Map(),
@@ -108,6 +156,7 @@ export function geometryViewer(fetchBatch, redraw, report) {
   }
   function reset(sheet) {
     data = sheet;
+    fill.uniforms.cad.value = sheet.source === "plasticity";
     failed = false;
     wanted.clear();
     chosen = new Set(sheet.chosen);
@@ -179,6 +228,7 @@ export function geometryViewer(fetchBatch, redraw, report) {
   }
 
   function prepare(view, b, selection) {
+    fill.uniforms.perspective.value = !!b.perspective;
     const { w, h, size, left, top } = b;
     const [right, up, away] = data.axes[view];
     const absRight = right.map(Math.abs),
@@ -272,12 +322,17 @@ export function geometryViewer(fetchBatch, redraw, report) {
             selected ? 2 : chosen.has(id) ? 1 : 0,
           ),
         );
-        if (selected) {
+        if (selected || geo.nativeEdges) {
           const line = (lines[lineCount] ??= new THREE.LineSegments(
             geo.wire,
             stroke,
           ));
           line.geometry = geo.wire;
+          line.material = !selected
+            ? ink
+            : fill.uniforms.cad.value
+              ? purple
+              : stroke;
           line.renderOrder = 1;
           line.position.fromArray(pos);
           line.frustumCulled = false;

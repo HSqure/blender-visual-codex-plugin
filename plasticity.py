@@ -17,7 +17,7 @@ from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import McpError
 
 # Load the native array and GL modules before FastMCP begins reading stdio on Windows.
-from cad_mesh import reference_triangles, solid_sheet
+from cad_mesh import native_geometry, solid_sheet
 from context import CACHE
 
 VIEWS = ("top", "isometric", "front", "right")
@@ -112,6 +112,7 @@ async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mo
         if b["type"] == "Solid" or (kind != "drawing" and b["type"] == "Sheet")
     ]
     filters = sorted(body_ids) if kind == "drawing" else []
+    groups = []
     if kind in ("model", "check"):
         references = (await call("list_reference_meshes"))["meshes"]
         for ref in references:
@@ -126,7 +127,8 @@ async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mo
                     "id": f"R{ref['id']}",
                 }
             )
-    revision = signature(state, bodies, filters)
+        groups = (await call("list_groups"))["groups"]
+    revision = signature(state, [bodies, groups], filters)
     if kind == "check" or known_revision == revision:
         return {"revision": revision}
     available = {b["id"] for b in bodies}
@@ -159,13 +161,14 @@ async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mo
     }
     if kind == "model":
         data["history"] = [state.get("undoDepth"), state.get("redoDepth")]
+        data["groups"] = groups
 
-        async def read_references(target, refs):
-            return await reference_triangles(parameters(), target, refs)
+        async def read_geometry(target, bodies):
+            return await native_geometry(parameters(), target, bodies)
 
-        sheet = await solid_sheet(call, data, list(scopes), mode, read_references)
+        sheet = await solid_sheet(call, data, list(scopes), mode, read_geometry)
         after = await call("native_status")
-        if after.get("busy") or signature(after, bodies, filters) != revision:
+        if after.get("busy") or signature(after, [bodies, groups], filters) != revision:
             return {"busy": True, "revision": known_revision}
         return {"revision": revision, "sheet": sheet}
     if ids:
@@ -175,7 +178,7 @@ async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mo
                 "export_drawing", path=str(path), ids=ids, views=list(VIEWS), hiddenLines=True
             )
             after = await call("native_status")
-            if after.get("busy") or signature(after, bodies, filters) != revision:
+            if after.get("busy") or signature(after, [bodies, groups], filters) != revision:
                 return {"busy": True, "revision": known_revision}
             data["views"] = drawing(path, info)
     return data

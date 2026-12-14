@@ -711,3 +711,93 @@ body:not(.plasticity) #switches #drawing-toggle {
 #switches button[aria-checked="true"] span:first-child {
   color: #999;
 }
+
+/* Plasticity uses a continuous dark browser, with purple reserved for active controls. */
+body.plasticity {
+  --bg: #262629;
+  --line: #101013;
+  --panel: #18181b;
+  --muted: #aaa9b3;
+  --accent: #ac83ff;
+  --active: #7137dc;
+  accent-color: var(--active);
+}
+.plasticity :is(.group, .zoom, #divider, #treefoot, #marks, #history) {
+  background: #111114;
+}
+.plasticity
+  :is(button.active, #submit, #switches button[aria-checked="true"] i),
+.plasticity #divider:is(:hover, :focus-visible, :active) {
+  background: var(--active);
+  box-shadow: none;
+}
+.plasticity button.active:hover:enabled,
+.plasticity #submit:hover {
+  background: #8851f4;
+}
+.plasticity :is(#refresh, #project, #treefoot, #history) {
+  border-color: #37363e;
+}
+.plasticity :is(#history, #marks span, #info.error) {
+  color: var(--accent);
+}
+.plasticity aside,
+.plasticity #tree {
+  background: #09090b;
+  color: #efedf4;
+  scrollbar-color: #414047 transparent;
+}
+.plasticity .treebar {
+  background: #111114;
+  padding: 7px 6px;
+  border-color: #25252a;
+}
+.plasticity .treebar button:not(.active) {
+  box-shadow: none;
+  background: transparent;
+}
+.plasticity .treebar button:hover:enabled:not(.active) {
+  background: #2a292f;
+}
+.plasticity .search input {
+  background: #202024;
+  border-color: #2c2b31;
+}
+.plasticity .search input:focus {
+  border-color: var(--accent);
+}
+.plasticity .treeitem {
+  height: var(--row-height);
+  gap: 2px;
+  font-weight: 500;
+  border-radius: 4px;
+  padding-right: 7px;
+}
+.plasticity .indent {
+  background: none;
+}
+.plasticity .treeitem :is(.type, .folder, .eye, .disclosure) {
+  color: #98979f;
+}
+.plasticity .treeitem[aria-level="1"] .folder {
+  color: #9655ff;
+}
+.plasticity .treeitem:hover {
+  background: #201f25;
+}
+.plasticity .treeitem[aria-selected="true"] {
+  color: #fff;
+  background: #4b2987;
+  box-shadow: inset 2px 0 #b78aff;
+}
+.plasticity .treeitem[aria-selected="true"] :is(.type, .eye) {
+  color: #e3d6ff;
+}
+.plasticity #tree:focus-visible .treeitem.cursor {
+  outline-color: var(--accent);
+}
+.plasticity
+  .treeitem:not(:hover, .inactive, .mixed, [aria-selected="true"])
+  .eye {
+  opacity: 0.45;
+}

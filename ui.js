@@ -331,7 +331,9 @@ function drawGrid(ctx, view, { w, h, size, left, top }) {
   const spacing = px * 10 ** -power;
   // At a decade boundary the old minor strokes become the new major strokes.
   const t = level - power;
-  const alpha = [0.15 * t, 0.15 + 0.15 * t, 0.3];
+  const alpha = isCAD()
+    ? [0.04 * t, 0.04 + 0.04 * t, 0.08]
+    : [0.15 * t, 0.15 + 0.15 * t, 0.3];
   if (view === "isometric" && perspective) {
     // Intersect the viewport rays with the XY plane, then draw the visible
     // lattice through the same pinhole camera as the solid mesh.
@@ -483,7 +485,7 @@ function draw(view) {
       (b - y) * size,
     ];
     ctx.save();
-    ctx.fillStyle = "#72aeff26";
+    ctx.fillStyle = isCAD() ? "#a16aff33" : "#72aeff26";
     ctx.fillRect(...box);
     ctx.strokeStyle = "#fff";
     ctx.setLineDash([4, 3]);
@@ -494,9 +496,9 @@ function draw(view) {
     const [x, y, a, b] = coords;
     const px = left + x * size,
       py = top + y * size;
-    ctx.strokeStyle = "#ffbc66";
+    ctx.strokeStyle = isCAD() ? "#bb9aff" : "#ffbc66";
     ctx.lineWidth = 1.6;
-    ctx.fillStyle = "#ffbc661a";
+    ctx.fillStyle = isCAD() ? "#af80ff24" : "#ffbc661a";
     if (a !== undefined) {
       ctx.fillRect(px, py, (a - x) * size, (b - y) * size);
       ctx.strokeRect(px, py, (a - x) * size, (b - y) * size);
@@ -508,7 +510,7 @@ function draw(view) {
     if (!num) return;
     const tx = Math.min(w - 11, left + Math.min(x, a ?? x) * size + 10);
     const ty = Math.max(11, top + Math.min(y, b ?? y) * size - 12);
-    ctx.fillStyle = "#ffbc66";
+    ctx.fillStyle = isCAD() ? "#bb9aff" : "#ffbc66";
     ctx.beginPath();
     ctx.arc(tx, ty, 10, 0, 2 * Math.PI);
     ctx.fill();
@@ -536,7 +538,11 @@ function paint() {
       const id = f.ids[i];
       if (!id) continue;
       const l = f.raw[j] / 255;
-      if (selected.has(id)) {
+      if (selected.has(id) && isCAD()) {
+        p[j] = f.wire[i] ? 185 : 96 + l * 87;
+        p[j + 1] = f.wire[i] ? 146 : 55 + l * 94;
+        p[j + 2] = f.wire[i] ? 255 : 164 + l * 91;
+      } else if (selected.has(id)) {
         const layer = f.wire[i];
         // Blender Dark theme: 20% face selection, edges and outline.
         p[j] = layer ? 255 : 92 + l * 136;
@@ -593,8 +599,8 @@ function group(id, value) {
     b.classList.toggle("active", b.value === value);
 }
 const tree = $("tree"),
-  rows = $("rows"),
-  rowHeight = 19;
+  rows = $("rows");
+let rowHeight = 19;
 const collapsed = new Set();
 const hiddenBranches = new Map();
 const easing = "cubic-bezier(.22,.75,.24,1)";
@@ -657,7 +663,9 @@ const icon = (kind) =>
   kind +
   '"/></svg>';
 
-function buildTree() {
+function buildTree(initial = false) {
+  rowHeight = isCAD() ? 28 : 19;
+  rows.style.setProperty("--row-height", rowHeight + "px");
   allRows = [];
   byId.clear();
   const displayed = new Set(sheet.drawn);
@@ -668,6 +676,14 @@ function buildTree() {
       node.identity ?? node.name,
     ]);
     const folder = node.kind === "scene" || node.kind === "collection";
+    if (
+      initial &&
+      isCAD() &&
+      parent &&
+      folder &&
+      node.identity?.startsWith("group:")
+    )
+      collapsed.add(key);
     const shown = !!node.id && displayed.has(node.id);
     const row = {
       ...node,
@@ -742,7 +758,12 @@ function drawTree() {
     el.style.top = i * rowHeight + "px";
     el.setAttribute("role", "treeitem");
     el.setAttribute("aria-level", row.depth + 1);
-    el.setAttribute("aria-selected", selected.has(row.id));
+    const selectedFolder =
+      isCAD() &&
+      row.folder &&
+      row.on > 0 &&
+      descendants(row).every((child) => !child.shown || selected.has(child.id));
+    el.setAttribute("aria-selected", selectedFolder || selected.has(row.id));
     if (branch) el.setAttribute("aria-expanded", row.open);
     const group = row.folder || (!row.reviewable && branch);
     const count = group ? row.on : +row.shown;
@@ -770,14 +791,17 @@ function drawTree() {
       '<span class="' +
       (row.folder ? "folder" : "type") +
       '">' +
-      icon(kind) +
+      icon(isCAD() ? (row.folder ? "folder" : "solid") : kind) +
       "</span>" +
       '<span class="item-name"></span><span class="eye" ' +
       (toggle ? 'data-action="eye"' : "") +
       ">" +
       icon(inactive ? "shut" : "open") +
       "</span>";
-    el.querySelector(".item-name").textContent = row.name;
+    let label = row.name;
+    if (isCAD() && !row.parent) label = english ? "Scene" : "场景";
+    else if (isCAD() && !row.folder) label = label.replace(/^#R?\d+ · /, "");
+    el.querySelector(".item-name").textContent = label;
     el.title = row.name + (toggle ? "" : t(" · 仅显示场景信息"));
     el.lastElementChild.title = toggle
       ? (count ? t("隐藏 ") : t("显示 ")) + row.name
@@ -1187,7 +1211,7 @@ async function reload(
       : (data.file.split(/[\\/]/).pop() || t("未保存")) + "  /  " + data.scene;
     project.title = data.file + " · " + data.version;
     group("mode", scopes.some((s) => s.startsWith("object:")) ? mode : "");
-    buildTree();
+    buildTree(switching);
     if (changed && preserve) {
       for (const [id, row] of byId)
         if (row.shown && keep.has(identity(data, id))) selected.add(id);

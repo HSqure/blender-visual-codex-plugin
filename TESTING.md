@@ -36,3 +36,16 @@ powershell -NoProfile -File tests/fixture.ps1 -Blender "C:\path\blender.exe" -Ad
 ```
 
 The lifecycle test uses an ephemeral Codex app-server thread and a process-local MCP configuration pointed at the fixture. It calls open_review once, then uses inspect_review and refresh_review for ten geometry edits. A single monitored browser fallback checks page identity and count, focus, all four renderers, framing, hiding, collapsed branches, annotations and an injected capture failure. This does not observe the desktop shell's native pane count or OS foreground focus. Check those separately in Codex Desktop. The CAD test covers both MCP stdio and direct mesh, SVG and review round trips without editing the document.
+
+## Plasticity viewer regression checks
+
+Set `$env:VISUAL_APP_TEST = '1'` alongside the Playwright path above to run the embedded viewer tests. Use a separate fixture port when another session is reviewing a model so the test uses its own refresh signal and saved references.
+
+| Check | Expected result |
+| --- | --- |
+| Open a large assembly in the embedded viewer | The initial result contains the sheet. Geometry arrives in chunks, including normals and edge indices. The viewer reuses the captured meshes. |
+| Switch sources during startup or retry a failed connection | A late response cannot replace the requested source. Refresh retries that source. |
+| Capture an unchanged model twice | A different triangle order or diagonal does not invalidate a note. A geometry edit expires the previous coordinates. |
+| Inspect a rounded part in solid mode | Curved surfaces shade smoothly. Native edge lines follow face boundaries and holes. The STL fallback has no native face boundaries. |
+| Expand a folder and pick a part | Plasticity highlights the part and row in purple. Native folders follow the document. Imported references remain in one viewer-only Reference Mesh folder. |
+| Switch back to Blender | The compact rows and orange selection return. |

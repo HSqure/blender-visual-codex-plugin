@@ -121,6 +121,34 @@ class AppFrame(unittest.TestCase):
             timeout=4000
         )
 
+    def test_cad_tree_starts_collapsed_and_blender_keeps_compact_rows(self):
+        self.page.wait_for_function("calls.length === 1")
+        self.page.evaluate("send({id:calls[0].id,error:{message:'offline'}})")
+        frame = self.page.frames[-1]
+        frame.wait_for_function("!busy")
+        frame.evaluate("""() => {
+          sheet = {source:'plasticity', drawn:[1], tree:{
+            kind:'scene', name:'Plasticity', children:[{
+              name:'Ankle', kind:'collection', identity:'group:1',
+              children:[{id:1, name:'#20 · Cup', kind:'MESH', reviewable:true}]
+            }]
+          }};
+          document.body.classList.add('plasticity');
+          buildTree(true);
+        }""")
+        items = frame.locator(".item-name")
+        self.assertEqual(items.count(), 2)
+        frame.locator(".treeitem").nth(1).locator(".disclosure").click()
+        self.assertEqual(items.last.text_content(), "Cup")
+        self.assertEqual(items.last.locator("..").bounding_box()["height"], 28)
+        frame.evaluate("""() => {
+          sheet.source = 'blender';
+          document.body.classList.remove('plasticity');
+          buildTree(true);
+        }""")
+        self.assertEqual(items.last.text_content(), "#20 · Cup")
+        self.assertEqual(items.last.locator("..").bounding_box()["height"], 19)
+
     def test_retry_after_failed_switch_targets_plasticity(self):
         self.page.wait_for_function("calls.length === 1")
         self.page.evaluate("send({id:calls[0].id, error:{message:'offline'}})")

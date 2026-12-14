@@ -16,6 +16,23 @@ BODIES = {
 
 
 class Drawing(unittest.IsolatedAsyncioTestCase):
+    def test_native_surface_preserves_normals_and_only_draws_cad_edges(self):
+        import numpy as np
+
+        from cad_mesh import native_surface
+
+        points = np.array([[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]], dtype="f")
+        normals = np.tile(np.array([0, 0, 1], dtype="f"), (4, 1))
+        faces = np.array([[0, 1, 2], [0, 2, 3]], dtype="<u4")
+        lines = points[[0, 1, 1, 2, 2, 3, 3, 0]]
+        part, smooth = native_surface(points, normals, faces, lines)
+        meta, local, indices, edges = part
+        np.testing.assert_array_equal(local[edges.ravel()] + meta["origin"], lines)
+        np.testing.assert_array_equal(smooth[indices], normals[faces])
+        self.assertEqual(meta["extent"], [2, 2, 0])
+        with self.assertRaises(ValueError):
+            native_surface(points, normals, faces + 1, lines)
+
     async def test_reference_scope_does_not_select_body_with_same_id(self):
         ref = {
             "id": 3,
@@ -24,13 +41,15 @@ class Drawing(unittest.IsolatedAsyncioTestCase):
             "triangles": 1,
             "sourcePath": "private",
         }
-        call = AsyncMock(side_effect=[STATUS, BODIES, {"meshes": [ref]}, STATUS])
+        call = AsyncMock(side_effect=[STATUS, BODIES, {"meshes": [ref]}, {"groups": []}, STATUS])
         with patch("plasticity.solid_sheet", new_callable=AsyncMock) as build:
             result = await snapshot(call, [], "", "model", ["object:#R3 · Leg.obj"])
         data = build.await_args.args[1]
         self.assertEqual(data["ids"], ["R3"])
         self.assertNotIn("sourcePath", data["bodies"][-1])
-        check = AsyncMock(side_effect=[STATUS, BODIES, {"meshes": [dict(ref, visible=True)]}])
+        check = AsyncMock(
+            side_effect=[STATUS, BODIES, {"meshes": [dict(ref, visible=True)]}, {"groups": []}]
+        )
         self.assertNotEqual(
             result["revision"], (await snapshot(check, [], "", "check"))["revision"]
         )
@@ -45,6 +64,21 @@ class Drawing(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(refs["kind"], "collection")
         self.assertEqual(refs["children"], nodes[1:])
         self.assertEqual(component_tree(nodes[:1]), nodes[:1])
+
+    def test_native_folders_keep_order_and_references_stay_separate(self):
+        from cad_mesh import component_tree
+
+        nodes = [{"identity": key} for key in ["3", "5", "R3"]]
+        groups = [
+            {"id": 0, "groupIds": [2, 1]},
+            {"id": 1, "name": "Heel", "bodyIds": [5]},
+            {"id": 2, "name": "Foot", "groupIds": [3]},
+            {"id": 3, "name": "Toe", "bodyIds": [3], "referenceMeshIds": [3]},
+        ]
+        foot, heel, refs = component_tree(nodes, groups)
+        self.assertEqual(foot["children"][0]["children"], [nodes[0]])
+        self.assertEqual(heel["children"], [nodes[1]])
+        self.assertEqual(refs["children"], [nodes[2]])
 
     async def test_reference_mesh_uses_window_geometry_and_viewer_visibility(self):
         import numpy as np
