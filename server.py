@@ -1,6 +1,8 @@
 """Blender Visual MCP Apps server. No user-provided code execution."""
 
 import json
+from collections import OrderedDict
+from threading import Lock
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -28,6 +30,50 @@ READ = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 APP = {"ui": {"visibility": ["app"]}}
 
 
+class MeshCache:
+    """Keep packed CAD meshes by content hash for bounded app-only reads."""
+
+    def __init__(self, limit=192 * 1024 * 1024):
+        self.limit = limit
+        self.size = 0
+        self.entries = OrderedDict()
+        self.lock = Lock()
+
+    def store(self, meshes):
+        # Only ASCII base64 and hashes. Character offsets equal byte offsets.
+        packed = {k: json.dumps(v, separators=(",", ":")) for k, v in meshes.items()}
+        if sum(map(len, packed.values())) > self.limit:
+            raise ValueError("Plasticity preview too large. Isolate fewer bodies.")
+        with self.lock:
+            for key, value in packed.items():
+                self.size -= len(self.entries.pop(key, ""))
+                self.entries[key] = value
+                self.size += len(value)
+            while self.size > self.limit:
+                self.size -= len(self.entries.popitem(last=False)[1])
+
+    def chunk(self, key, offset):
+        with self.lock:
+            data = self.entries.get(key)
+            if data is None:
+                raise ValueError("Plasticity mesh expired. Refresh the viewer.")
+            self.entries.move_to_end(key)
+        if not 0 <= offset < len(data):
+            raise ValueError("Invalid mesh offset")
+        end = offset + 384 * 1024
+        return {"items": [data[offset:end]], "more": end < len(data)}
+
+
+cad_meshes = MeshCache()
+
+
+def app_preview(data):
+    sheet = preview(data)
+    if sheet["source"] == "plasticity":
+        cad_meshes.store(sheet.pop("meshes"))
+    return sheet
+
+
 @mcp.resource(
     URI,
     name="design_sheet",
@@ -46,9 +92,18 @@ def html() -> str:
 
 
 @mcp.tool(annotations=READ, meta=APP)
-def geometry(items: list[dict[str, str]]) -> dict[str, Any]:
+def geometry(
+    items: list[dict[str, str]], source: Source = "blender", offset: int = 0
+) -> CallToolResult:
     """Return evaluated geometry matching the current snapshot."""
-    return {"items": mesh_detail(items)}
+    if source == "plasticity":
+        if len(items) != 1:
+            raise ValueError("Request one Plasticity mesh at a time")
+        result = cad_meshes.chunk(items[0].get("key"), offset)
+    else:
+        result = {"items": mesh_detail(items)}
+    # FastMCP otherwise serializes the entire payload again as TextContent.
+    return CallToolResult(content=[], structuredContent=result)
 
 
 def content(data):
@@ -87,7 +142,7 @@ def open_review(
                 type="text", text=f"{source} · {data['scene']} · {len(data['drawn'])} components"
             )
         ],
-        _meta={"sheet": preview(data), "revision": rev},
+        _meta={"sheet": app_preview(data), "revision": rev},
     )
 
 
@@ -127,10 +182,12 @@ def read_review(reference: str) -> CallToolResult:
 
 
 @mcp.tool(annotations=READ, meta=APP)
-def sheet_capture(scopes: list[str], mode: Mode, source: Source = "blender") -> dict[str, Any]:
+def sheet_capture(scopes: list[str], mode: Mode, source: Source = "blender") -> CallToolResult:
     """Capture the requested scope without changing Blender."""
     rev, data = collect(source, scopes, mode)
-    return {"sheet": preview(data), "revision": rev}
+    return CallToolResult(
+        content=[], structuredContent={"sheet": app_preview(data), "revision": rev}
+    )
 
 
 @mcp.tool(annotations=READ, meta=APP)

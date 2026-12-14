@@ -269,6 +269,32 @@ async function call(name, args = {}) {
     );
   return { ...result, structuredContent: data };
 }
+async function fetchGeometry(items) {
+  if (!isCAD() || local)
+    return (await call("geometry", { items })).structuredContent.items;
+  const current = sheet;
+  const meshes = [];
+  for (const item of items) {
+    let text = "";
+    for (;;) {
+      const { structuredContent: chunk } = await call("geometry", {
+        source: "plasticity",
+        items: [item],
+        offset: text.length,
+      });
+      if (sheet !== current) return [];
+      const part = chunk.items[0];
+      if (typeof part !== "string" || !part.length)
+        throw Error("Invalid Plasticity mesh chunk");
+      text += part;
+      if (!chunk.more) break;
+    }
+    const mesh = JSON.parse(text);
+    if (mesh.key !== item.key) throw Error("Plasticity mesh key mismatch");
+    meshes.push(mesh);
+  }
+  return meshes;
+}
 function basis(view) {
   const c = canvases[view],
     w = c.clientWidth,
@@ -1112,11 +1138,13 @@ async function reload(
       (await call("sheet_capture", { scopes: next, mode: display, source }))
         .structuredContent;
     const data = result.sheet;
+    if (queuedSwitch) return;
     const decoded = await Promise.all(
       Object.keys(views).map((k) =>
         decode(data.views[k], data.size, data.overlays?.[k]),
       ),
     );
+    if (queuedSwitch) return;
     const changed = sheet && sheet.version !== data.version;
     const switching = sheet?.source !== data.source;
     const keep =
@@ -1147,6 +1175,7 @@ async function reload(
     }
     Object.keys(views).forEach((key, i) => (frames[key] = decoded[i]));
     sheet = data;
+    retrySource = null;
     geometry?.reset(data);
     mode = data.mode;
     scopes = data.scopes;
@@ -1171,12 +1200,14 @@ async function reload(
     rev = result.revision;
     status(perspective ? "透视模式 · 切回正交以添加批注" : hint);
   } catch (e) {
+    if (!local && source !== sheet?.source) retrySource = source;
     status(e.message, true);
     if (isDrawing()) $("cad-status").textContent = e.message;
   } finally {
     busy = false;
     $("submit").disabled = !sheet;
     $("refresh").disabled = false;
+    drainSwitch();
   }
 }
 function pointer(event, view) {
@@ -1355,6 +1386,7 @@ async function submit() {
   } finally {
     busy = false;
     $("submit").disabled = false;
+    drainSwitch();
   }
 }
 for (const view in views) setup(view);
@@ -1395,12 +1427,29 @@ $("drawing-toggle").onclick = async () => {
     }
   } else redraw();
 };
+// A host result can arrive while the startup fallback or a poll is in flight.
+let queuedSwitch = null,
+  retrySource = null,
+  userSelectedSource = false;
+function drainSwitch() {
+  if (!queuedSwitch || !ready) return;
+  const { source, initial } = queuedSwitch;
+  queuedSwitch = null;
+  switchSource(source, initial);
+}
 function switchSource(source, initial) {
+  retrySource = null;
+  if (busy) {
+    queuedSwitch = { source, initial };
+    return;
+  }
   return reload([], "isolate", initial, false, source);
 }
 for (const button of $("sources").children)
   button.onclick = () => {
-    if (ready && !button.classList.contains("active"))
+    if (!ready) return;
+    userSelectedSource = true;
+    if (busy || retrySource || !button.classList.contains("active"))
       switchSource(button.value);
   };
 const divider = $("divider"),
@@ -1472,7 +1521,8 @@ $("language").onclick = () => {
   }
   status(lastStatus.text, lastStatus.error, lastStatus.suffix);
 };
-$("refresh").onclick = () => reload(scopes, mode, null, true);
+$("refresh").onclick = () =>
+  retrySource ? switchSource(retrySource) : reload(scopes, mode, null, true);
 $("reset").onclick = () => {
   hiddenBranches.clear();
   reload([]);
@@ -1524,15 +1574,10 @@ async function boot() {
   $("host").textContent = local ? t("本地审阅") : "MCP App";
   try {
     const { geometryViewer } = BlenderVisual;
-    geometry = geometryViewer(
-      async (items) =>
-        (await call("geometry", { items })).structuredContent.items,
-      redraw,
-      (message) => {
-        retryGeometry = true;
-        status(message, true);
-      },
-    );
+    geometry = geometryViewer(fetchGeometry, redraw, (message) => {
+      retryGeometry = true;
+      status(message, true);
+    });
   } catch (e) {
     $("projection").disabled = true;
     $("host").textContent = t("图像预览");
@@ -1546,6 +1591,7 @@ async function boot() {
     if (params.get("source") === "plasticity") switchSource("plasticity");
     else await reload(params.getAll("scope"));
   } else {
+    let startupSource = "blender";
     window.addEventListener("message", (e) => {
       if (e.source !== parent || e.data?.jsonrpc !== "2.0") return;
       const msg = e.data;
@@ -1553,8 +1599,16 @@ async function boot() {
         pending.get(msg.id)(msg);
         pending.delete(msg.id);
       }
-      if (msg.method === "ui/notifications/tool-result") {
-        const meta = msg.params?._meta;
+      if (msg.method === "ui/notifications/tool-input") {
+        startupSource = msg.params?.arguments?.source ?? "blender";
+      }
+      if (
+        msg.method === "ui/notifications/tool-result" &&
+        !userSelectedSource
+      ) {
+        const meta = [msg.params?._meta, msg.params?.structuredContent].find(
+          (value) => value?.sheet,
+        );
         if (meta?.sheet) switchSource(meta.sheet.source, meta);
       }
       if (msg.method === "ui/resource-teardown") {
@@ -1577,13 +1631,19 @@ async function boot() {
     notify("ui/notifications/initialized");
     notify("ui/notifications/size-changed", { height: 720 });
     setTimeout(() => {
-      if (!isCAD() && !sheet && !busy) reload();
+      if (ready && !sheet && !busy && !retrySource && !userSelectedSource)
+        switchSource(startupSource);
     }, 900);
   }
 }
 let polling = false,
   disconnected = false;
 async function poll() {
+  if (ready && retrySource && !busy && !polling && !document.hidden && !drag) {
+    if (retrySource !== "plasticity" || monitoring)
+      await switchSource(retrySource);
+    return;
+  }
   if (
     !ready ||
     busy ||
@@ -1600,7 +1660,14 @@ async function poll() {
     const { structuredContent: signal } = await call("sheet_revision", {
       source: sheet.source,
     });
-    if (current !== sheet || busy || signal.busy || document.hidden || drag)
+    if (
+      current !== sheet ||
+      busy ||
+      retrySource ||
+      signal.busy ||
+      document.hidden ||
+      drag
+    )
       return;
     if (retryGeometry || signal.revision !== rev)
       await reload(scopes, mode, null, true, sheet.source, true);
