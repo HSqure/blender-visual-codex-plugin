@@ -242,6 +242,28 @@ def component_tree(nodes, groups=()):
     return bodies
 
 
+def drawing_boxes(parts, objects, center):
+    """Projected bounds of drawn solids, including the actual oblique silhouette."""
+    axes = np.array([axis for right, up, _ in AXES.values() for axis in (right, up)])
+    low = np.full(len(axes), np.inf)
+    high = -low
+    for index, (meta, pts, _, _) in parts:
+        if objects[index - 1].get("bodyType") != "Solid":
+            continue
+        offset = axes @ (meta["origin"] - center)
+        for i, axis in enumerate(axes):
+            projected = pts @ axis
+            low[i] = min(low[i], projected.min() + offset[i])
+            high[i] = max(high[i], projected.max() + offset[i])
+    if not np.isfinite(low).all():
+        return {}
+    size = np.maximum(high - low, 1e-6)
+    return {
+        view: [low[i], -high[i + 1], size[i], size[i + 1]]
+        for i, view in zip(range(0, len(axes), 2), AXES)
+    }
+
+
 async def solid_sheet(call, data, scopes, mode, read_geometry):
     children = []
     objects = []
@@ -348,6 +370,7 @@ async def solid_sheet(call, data, scopes, mode, read_geometry):
         "axes": AXES,
         "span": span,
         "center": center.tolist(),
+        "drawingBoxes": drawing_boxes(parts, objects, center),
         "size": 768,
         "mode": mode,
         "scopes": scopes,

@@ -102,6 +102,7 @@ class Drawing(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(shown["drawn"], [1])
         self.assertEqual(hidden["drawn"], [])
         self.assertEqual(shown["tree"], hidden["tree"])
+        self.assertFalse(shown["drawingBoxes"])
 
     async def test_review_tracks_native_edits_not_stl_diagonals(self):
         import numpy as np
@@ -126,6 +127,7 @@ class Drawing(unittest.IsolatedAsyncioTestCase):
                 return await solid_sheet(AsyncMock(), data, [], "isolate", AsyncMock())
 
         first = await build([[0, 1, 2], [2, 3, 0]])
+        self.assertEqual(first["drawingBoxes"]["top"], [-0.5, -0.5, 1, 1])
         alternate = [[1, 2, 3], [3, 0, 1]]
         second = await build(alternate)
         self.assertNotEqual(first["meshes"].keys(), second["meshes"].keys())
@@ -145,7 +147,7 @@ class Drawing(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(tool, "export_drawing")
             self.assertEqual(args["ids"], [3])
             groups = "".join(
-                f'<g id="view-{v}" transform="translate({i * 20} 0)"><path class="visible" d="M5 5 L15 15"/><ellipse class="hidden" cx="10" cy="10" rx="1" ry="2"/></g>'
+                f'<g id="view-{v}" transform="translate({i * 20} 0)"><path class="visible" d="M5 5 L15 15"/><polyline class="visible" points="5 5 15 15"/><ellipse class="hidden" cx="10" cy="10" rx="1" ry="2"/></g>'
                 for i, v in enumerate(VIEWS)
             )
             Path(args["path"]).write_text(f'<svg xmlns="http://www.w3.org/2000/svg">{groups}</svg>')
@@ -166,6 +168,24 @@ class Drawing(unittest.IsolatedAsyncioTestCase):
                 for v in result["views"].values()
             )
         )
+
+    async def test_stale_preview_never_exports_another_window(self):
+        result = await snapshot(self.call, [3], "", expected_scene="previous document")
+        self.assertTrue(result["busy"])
+        self.assertNotIn("export_drawing", [c.args[0] for c in self.call.await_args_list])
+
+    async def test_polylines_become_separate_subpaths_without_joining_gaps(self):
+        result = await snapshot(self.call, [], "")
+        self.assertIn('d="M5 5 L15 15 M5 5 15 15"', result["views"]["front"]["visible"])
+
+    def test_drawing_detail_measures_entire_features_not_tessellation_steps(self):
+        from plasticity import feature_span
+
+        self.assertEqual(feature_span("polyline", {"points": "0,0 0,1 0,2 0,3 0,0"}), 3)
+        self.assertEqual(feature_span("ellipse", {"rx": "1", "ry": "5"}), 10)
+        self.assertEqual(feature_span("path", {"d": "M 0 1 A 5 5 0 1 0 0 0"}), 10)
+        self.assertAlmostEqual(feature_span("path", {"d": "M 0 1 A 5 5 0 0 0 0 0"}), 1)
+        self.assertEqual(feature_span("path", {"d": "M 0 0 Q 4 10 8 0"}), 10)
 
     async def test_no_repeat_export_while_idle(self):
         first = await snapshot(self.call, [], "")

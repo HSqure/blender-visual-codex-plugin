@@ -20,6 +20,7 @@ varying vec3 tag;
 uniform bool picking;
 uniform bool cad;
 uniform bool perspective;
+uniform bool draft;
 // A cool softbox on the left, warm ceiling and a dark right-hand bounce.
 vec3 studio(vec3 n){
   vec3 eye=perspective ? normalize(-viewPos) : vec3(0.,0.,1.);
@@ -45,6 +46,7 @@ void main(){
   vec3 n=normalize(cross(dFdx(viewPos),dFdy(viewPos)));
   if(cad){
     if(dot(surfaceNormal,surfaceNormal)>.001) n=normalize(surfaceNormal);
+    if(draft){gl_FragColor=vec4(0.,0.,0.,1.);return;}
     vec3 color=studio(n);
     if(tag.z<.5)color=mix(vec3(.13),color,.35);
     if(tag.z>1.5)color=mix(color,vec3(.53,.26,1.),.52);
@@ -58,6 +60,59 @@ void main(){
   if(tag.z>1.5)color=mix(color,vec3(1.,.639,0.),.20);
   gl_FragColor=vec4(color,1.);
 }`;
+
+// Curved silhouettes need not coincide with CAD edges. Detect discontinuities
+// in orthographic depth, rejecting linear depth changes on sloping faces.
+function draftPass(renderer) {
+  const buffer = new THREE.WebGLRenderTarget(1, 1, {
+    depthTexture: new THREE.DepthTexture(1, 1),
+  });
+  const step = new THREE.Vector2();
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      ink: { value: buffer.texture },
+      depth: { value: buffer.depthTexture },
+      pixel: { value: step },
+      delta: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 coord;
+      void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+    fragmentShader: `
+      varying vec2 coord;
+      uniform sampler2D ink, depth;
+      uniform vec2 pixel;
+      uniform float delta;
+      float jump(vec2 axis,float center){
+        float a=texture2D(depth,coord-axis).r-center;
+        float b=texture2D(depth,coord+axis).r-center;
+        return min(max(a,b),abs(a+b));
+      }
+      void main(){
+        float z=texture2D(depth,coord).r;
+        float k=max(jump(vec2(pixel.x,0.),z),jump(vec2(0.,pixel.y),z));
+        vec3 line=vec3(.88,.9,.93)*smoothstep(delta,delta*3.,k);
+        gl_FragColor=vec4(max(vec3(.149,.149,.161),max(line,texture2D(ink,coord).rgb)),1.);
+      }`,
+  });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  return (scene, camera, width, height) => {
+    buffer.setSize(width, height);
+    step.set(1 / width, 1 / height);
+    material.uniforms.delta.value = Math.max(
+      1e-6,
+      (camera.right - camera.left) / (width * camera.far),
+    );
+    renderer.setRenderTarget(buffer);
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      renderer.setRenderTarget(null);
+    }
+    renderer.render(quad, camera);
+  };
+}
 
 async function unpack(text, Type) {
   const raw = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
@@ -107,6 +162,7 @@ export function geometryViewer(fetchBatch, redraw, report) {
   });
   renderer.setClearColor(0, 0);
   const scene = new THREE.Scene();
+  const renderDraft = draftPass(renderer);
   const fill = new THREE.ShaderMaterial({
     vertexShader,
     fragmentShader,
@@ -115,6 +171,7 @@ export function geometryViewer(fetchBatch, redraw, report) {
       picking: { value: false },
       cad: { value: false },
       perspective: { value: false },
+      draft: { value: false },
     },
     polygonOffset: true,
     polygonOffsetFactor: 1,
@@ -123,6 +180,17 @@ export function geometryViewer(fetchBatch, redraw, report) {
   const stroke = new THREE.LineBasicMaterial({ color: 0xff9900 });
   const ink = new THREE.LineBasicMaterial({ color: 0x101015 });
   const purple = new THREE.LineBasicMaterial({ color: 0xb995ff });
+  const visibleEdge = new THREE.LineBasicMaterial({
+    color: new THREE.Color(0.89, 0.9, 0.92),
+    depthWrite: false,
+  });
+  const hiddenEdge = new THREE.LineDashedMaterial({
+    color: new THREE.Color(0.44, 0.48, 0.54),
+    depthFunc: THREE.GreaterDepth,
+    depthWrite: false,
+    dashSize: 5,
+    gapSize: 4,
+  });
   const cameras = {},
     ids = {},
     cache = new Map(),
@@ -146,6 +214,7 @@ export function geometryViewer(fetchBatch, redraw, report) {
     const entry = cache.get(key);
     entry.solid.dispose();
     entry.wire.dispose();
+    entry.dashes?.dispose();
     used -= entry.bytes;
     cache.delete(key);
     const batch = instances.get(key);
@@ -229,6 +298,7 @@ export function geometryViewer(fetchBatch, redraw, report) {
 
   function prepare(view, b, selection) {
     fill.uniforms.perspective.value = !!b.perspective;
+    fill.uniforms.draft.value = !!b.draft;
     const { w, h, size, left, top } = b;
     const [right, up, away] = data.axes[view];
     const absRight = right.map(Math.abs),
@@ -267,6 +337,7 @@ export function geometryViewer(fetchBatch, redraw, report) {
       visible = [];
     let missing = false;
     for (const p of parts) {
+      if (b.draft && p.bodyType !== "Solid") continue;
       const pos = p.origin.map((v, i) => v - center[i]);
       const halfDepth = b.perspective ? dot(p.extent, absAway) / 2 : 0;
       const depth = b.perspective ? dot(pos, away) : 0;
@@ -292,7 +363,7 @@ export function geometryViewer(fetchBatch, redraw, report) {
         continue;
       }
       if (!groups.has(p.key)) groups.set(p.key, []);
-      groups.get(p.key).push({ id: p.id, pos });
+      groups.get(p.key).push({ id: p.id, pos, pixels: priority });
     }
     wanted.set(view, visible);
     if (missing) {
@@ -301,6 +372,20 @@ export function geometryViewer(fetchBatch, redraw, report) {
     }
     scene.clear();
     let lineCount = 0;
+    function addLine(geometry, material, pos, order) {
+      const line = (lines[lineCount++] ??= new THREE.LineSegments(
+        geometry,
+        material,
+      ));
+      line.geometry = geometry;
+      line.material = material;
+      line.renderOrder = order;
+      line.position.fromArray(pos);
+      line.frustumCulled = false;
+      scene.add(line);
+      return line;
+    }
+    hiddenEdge.scale = scale;
     for (const [key, items] of groups) {
       const geo = cache.get(key);
       let mesh = instances.get(key);
@@ -311,7 +396,7 @@ export function geometryViewer(fetchBatch, redraw, report) {
         instances.set(key, mesh);
       }
       mesh.count = items.length;
-      items.forEach(({ id, pos }, i) => {
+      items.forEach(({ id, pos, pixels }, i) => {
         const selected = selection.has(id);
         mesh.setMatrixAt(i, matrix.makeTranslation(...pos));
         mesh.setColorAt(
@@ -322,22 +407,29 @@ export function geometryViewer(fetchBatch, redraw, report) {
             selected ? 2 : chosen.has(id) ? 1 : 0,
           ),
         );
-        if (selected || geo.nativeEdges) {
-          const line = (lines[lineCount] ??= new THREE.LineSegments(
-            geo.wire,
-            stroke,
-          ));
-          line.geometry = geo.wire;
-          line.material = !selected
+        if (b.draft) {
+          // Small parts still write depth and keep their silhouettes. A full
+          // hidden dash needs nine screen pixels to be distinguishable.
+          if (pixels < 3) return;
+          if (b.hidden && pixels >= 9 && geo.wire.index.count) {
+            if (!geo.dashes) {
+              geo.dashes = geo.wire.toNonIndexed();
+              const extra = geo.wire.index.count * 16;
+              geo.bytes += extra;
+              used += extra;
+            }
+            const dash = addLine(geo.dashes, hiddenEdge, pos, 1);
+            if (!geo.dashes.hasAttribute("lineDistance"))
+              dash.computeLineDistances();
+          }
+          addLine(geo.wire, visibleEdge, pos, 2);
+        } else if (selected || geo.nativeEdges) {
+          const material = !selected
             ? ink
             : fill.uniforms.cad.value
               ? purple
               : stroke;
-          line.renderOrder = 1;
-          line.position.fromArray(pos);
-          line.frustumCulled = false;
-          lineCount++;
-          scene.add(line);
+          addLine(geo.wire, material, pos, 1);
         }
       });
       mesh.instanceMatrix.needsUpdate = true;
@@ -360,9 +452,10 @@ export function geometryViewer(fetchBatch, redraw, report) {
     const canvas = renderer.domElement;
     if (canvas.width !== width || canvas.height !== height)
       renderer.setSize(width, height, false);
-    renderer.render(scene, camera);
+    if (b.draft) renderDraft(scene, camera, width, height);
+    else renderer.render(scene, camera);
     ctx.drawImage(canvas, 0, 0, b.w, b.h);
-    ids[view] = { b, selection: new Set(selection) };
+    if (!b.draft) ids[view] = { b, selection: new Set(selection) };
     return true;
   }
   // Render IDs without blending or MSAA on demand, never sample the old sheet

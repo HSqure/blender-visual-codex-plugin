@@ -518,7 +518,11 @@ footer svg {
   padding: 4px 9px;
   font-size: 12px;
 }
+#cad canvas {
+  pointer-events: none;
+}
 #cad section > svg {
+  position: relative;
   width: 100%;
   height: 100%;
   touch-action: none;
@@ -531,14 +535,17 @@ footer svg {
 #cad section > svg:active {
   cursor: grabbing;
 }
-#cad g > * {
+#cad g :is(path, ellipse, polyline) {
   vector-effect: non-scaling-stroke;
-  stroke-width: 1.45;
+  stroke-width: var(--visible-weight, 1.45);
 }
-#cad g.occluded > * {
+#cad g.occluded {
+  opacity: var(--hidden-opacity, 1);
+}
+#cad g.occluded :is(path, ellipse, polyline) {
   stroke: #89939e;
   stroke-dasharray: 5 4;
-  stroke-width: 1;
+  stroke-width: var(--hidden-weight, 1);
 }
 #cad.visible-only .occluded {
   display: none;

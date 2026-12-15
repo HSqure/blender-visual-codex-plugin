@@ -20,6 +20,7 @@ from context import (
     refresh,
     revision,
 )
+from linework import drawings
 from plasticity import bridge, refresh_signal
 from review import mesh_detail
 from viewer import html as render_app
@@ -170,9 +171,12 @@ def refresh_review(source: Source = "blender") -> dict[str, str]:
 
 
 @mcp.tool(annotations=READ, meta=APP)
-def plasticity_capture(body_ids: list[int], known_revision: str = "") -> dict[str, Any]:
-    """Refresh the Plasticity drawing only when the native scene changes."""
-    return bridge.capture(body_ids, known_revision)
+def plasticity_capture(
+    body_ids: list[int], scene: str = "", job: str = "", view: str = "", offset: int = 0
+) -> CallToolResult:
+    """Start or poll a drawing by scene and solid IDs, then read compressed view chunks."""
+    result = drawings.request(body_ids, scene, job, view, offset)
+    return CallToolResult(content=[], structuredContent=result)
 
 
 @mcp.tool(annotations=READ)

@@ -49,3 +49,22 @@ Set `$env:VISUAL_APP_TEST = '1'` alongside the Playwright path above to run the 
 | Inspect a rounded part in solid mode | Curved surfaces shade smoothly. Native edge lines follow face boundaries and holes. The STL fallback has no native face boundaries. |
 | Expand a folder and pick a part | Plasticity highlights the part and row in purple. Native folders follow the document. Imported references remain in one viewer-only Reference Mesh folder. |
 | Switch back to Blender | The compact rows and orange selection return. |
+
+## Large Plasticity drawings
+
+Run `tests.test_linework` to check bounded replies, duplicate requests, retries and eviction.
+The opt-in `AppFrame` tests also delay a drawing response, switch away, inject a failure
+and verify that a late reply cannot overwrite the next successful drawing.
+
+For a live check, wait for the assembly to load, then switch to Drawing. Time the first
+four WebGL previews separately from the native SVGs. Change zoom in one pane and
+toggle hidden lines before refinement finishes. Verify that the preview label gives
+way to dimensions, the framing survives, and revisiting the same drawing requires
+no new export. Use the native view for dimensional checks. The preview approximates
+silhouettes and visibility at viewport resolution.
+
+On a dense assembly, zoom one drawing pane while hidden lines are enabled. Short
+features should fade in locally without another `plasticity_capture` call. Other
+panes must keep their detail and zoom. Turning hidden lines off must override
+detail changes at every scale. The full native paths stay available in the
+viewer even when a stroke is smaller than the display threshold.

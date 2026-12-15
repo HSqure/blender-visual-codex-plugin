@@ -160,6 +160,119 @@ class AppFrame(unittest.TestCase):
         self.page.wait_for_function("calls.length === 3")
         self.assertEqual(self.page.evaluate("calls[2].params.arguments.source"), "plasticity")
 
+    def test_linework_delay_retry_and_late_result_after_leaving(self):
+        import base64
+        import zlib
+
+        import numpy as np
+        from PIL import Image
+
+        from cad_mesh import packed
+        from review import AXES
+
+        self.page.wait_for_function("calls.length === 1")
+        image = {"shade": Image.new("L", (2, 2)), "ids": Image.new("I;16", (2, 2))}
+        sheet = server.preview(
+            {
+                "source": "plasticity",
+                "file": "Test",
+                "version": "A",
+                "drawingRevision": "A",
+                "mode": "isolate",
+                "scopes": [],
+                "objects": [
+                    {
+                        "bodyId": 7,
+                        "bodyType": "Solid",
+                        "origin": [0, 0, 0],
+                        "extent": [2, 2, 2],
+                        "name": "Test",
+                        "key": "k",
+                        "bytes": 100,
+                    }
+                ],
+                "drawn": [1],
+                "chosen": [1],
+                "size": 2,
+                "span": 4,
+                "tree": {"kind": "scene", "name": "CAD", "children": []},
+                "center": [0, 0, 0],
+                "axes": AXES,
+                "views": dict.fromkeys(AXES, image),
+                "drawingBoxes": {key: [-1, -1, 2, 2] for key in AXES},
+                "meshes": {
+                    "k": {
+                        "key": "k",
+                        "position": packed(np.array([[-1, -1, -1], [0, 1, 0], [1, -1, 1]], "f")),
+                        "faces": packed(np.array([0, 1, 2], "<u4")),
+                        "edges": packed(np.array([0, 1, 1, 2, 2, 0], "<u4")),
+                    }
+                },
+            }
+        )
+        data = {
+            "box": [0, 0, 2, 2],
+            "sizeMm": [2, 2],
+            "transform": "translate(0 0)",
+            "visible": '<g data-span="0.002"><path d="M0 0L0.002 0"/></g><path d="M0 0L2 2"/>',
+            "hidden": '<path d="M0 2L2 0"/>',
+        }
+        encoded = base64.b64encode(zlib.compress(json.dumps(data).encode())).decode()
+        self.page.evaluate(
+            """([sheet, encoded]) => {
+          window.exports = [];
+          window.addEventListener('message', ({data:m}) => {
+            if (m.params?.name === 'sheet_revision') {
+              send({id:m.id, result:{structuredContent:{revision:'A'}}});
+            }
+            if (m.params?.name !== 'plasticity_capture') return;
+            const args=m.params.arguments;
+            if (!args.job) {
+              exports.push(m.id);
+              if (exports.length === 1) return;
+              if (exports.length === 2) return send({id:m.id,error:{message:'export failed'}});
+            }
+            send({id:m.id,result:{structuredContent:{revision:'valid',part:encoded,more:false}}});
+          });
+          send({method:'ui/notifications/tool-result',params:{_meta:{sheet,revision:'A'}}});
+          send({id:calls[0].id,error:{message:'offline'}});
+        }""",
+            [sheet, encoded],
+        )
+        frame = self.page.frames[-1]
+        frame.wait_for_function("sheet?.drawingRevision==='A' && !busy")
+        toggle = frame.locator("#drawing-toggle")
+        toggle.click()
+        self.page.wait_for_function("exports.length === 1")
+        self.assertEqual(frame.locator("#cad canvas:not([hidden])").count(), 4)
+        toggle.click()
+        self.assertTrue(frame.locator("#model").is_visible())
+        toggle.click()
+        frame.locator("#cad-status.error").wait_for(timeout=4000)
+        self.assertEqual(frame.locator("#cad canvas:not([hidden])").count(), 4)
+        toggle.click()
+        toggle.click()
+        frame.wait_for_function("document.querySelectorAll('#cad .occluded').length===4")
+        self.page.evaluate("send({id:exports[0],error:{message:'obsolete'}})")
+        frame.wait_for_function("pending.size===0")
+        self.assertFalse(frame.locator("#cad-status.error").count())
+        self.assertEqual(frame.locator("#cad canvas:not([hidden])").count(), 0)
+        frame.locator("#hidden-lines").click()
+        self.assertTrue(frame.locator("#cad .occluded").first.is_hidden())
+        detail = frame.locator("#cad-front [data-span]")
+        self.assertEqual(detail.evaluate("g=>g.style.display"), "none")
+        before = self.page.evaluate("calls.filter(c=>c.params.name==='plasticity_capture').length")
+        for _ in range(6):
+            frame.locator("#cad-front svg").dispatch_event("wheel", {"deltaY": -240})
+        self.assertEqual(detail.evaluate("g=>g.style.strokeOpacity"), "1")
+        self.assertEqual(
+            frame.locator("#cad-top [data-span]").evaluate("g=>g.style.display"), "none"
+        )
+        self.assertEqual(
+            self.page.evaluate("calls.filter(c=>c.params.name==='plasticity_capture').length"),
+            before,
+        )
+
     def test_cad_input_and_mesh_chunks_use_the_same_source(self):
         self.page.wait_for_function(
             "document.querySelector('iframe').contentDocument.readyState === 'complete'"

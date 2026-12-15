@@ -25,10 +25,26 @@ const translations = new Map([
     "已连接 · 当前范围没有可见实体",
     "Connected · No visible solids in this scope",
   ],
+  ["正在生成原生线稿…", "Generating native drawing…"],
   [
-    "无法更新 · 请检查 Plasticity MCP 连接",
-    "Update failed · Check the Plasticity MCP connection",
+    "快速预览 · 正在生成原生线稿…",
+    "Quick preview · Generating native drawing…",
   ],
+  ["正在加载原生线稿", "Loading native drawing"],
+  [
+    "原生线稿暂不可用，已保留预览 · 点击刷新重试",
+    "Native drawing unavailable. Preview retained · Refresh to retry",
+  ],
+  [
+    "无法生成原生线稿 · 点击刷新重试",
+    "Native drawing unavailable · Refresh to retry",
+  ],
+  ["模型已更改，等待更新", "Model changed · Waiting for an update"],
+  [
+    "请重启 Codex 以加载新版线稿服务",
+    "Restart Codex to load the updated drawing service",
+  ],
+  ["预览", "Preview"],
   ["正在读取 Plasticity…", "Reading Plasticity…"],
   [
     "Plasticity 正在操作，等待完成…",
@@ -526,6 +542,7 @@ function draw(view) {
   if (drag?.view === view && drag.kind === "box") outline(drag.coords);
 }
 function redraw() {
+  if (isDrawing()) return cad.redraw();
   Object.keys(views).forEach(draw);
 }
 function paint() {
@@ -1218,7 +1235,7 @@ async function reload(
     }
     if (changed || !automatic) listMarks();
     paint();
-    if (isDrawing()) await cad.refresh();
+    if (isDrawing()) cad.refresh();
     else await geometry?.settle();
     retryGeometry = false;
     rev = result.revision;
@@ -1432,6 +1449,7 @@ $("projection").onclick = () => {
 };
 let monitoring = true;
 function setDrawing(on) {
+  if (!on) cad.cancel();
   document.body.classList.toggle("drawing", on);
   $("drawing-toggle").setAttribute("aria-checked", String(on));
 }
@@ -1440,16 +1458,11 @@ $("monitor").onclick = (e) => {
   e.currentTarget.classList.toggle("active", monitoring);
   e.currentTarget.setAttribute("aria-pressed", String(monitoring));
 };
-$("drawing-toggle").onclick = async () => {
+$("drawing-toggle").onclick = () => {
   if (busy || !sheet) return;
   setDrawing(!isDrawing());
-  if (isDrawing()) {
-    try {
-      await cad.refresh();
-    } catch (e) {
-      status(e.message, true);
-    }
-  } else redraw();
+  if (isDrawing()) cad.refresh();
+  else redraw();
 };
 // A host result can arrive while the startup fallback or a poll is in flight.
 let queuedSwitch = null,
@@ -1636,6 +1649,7 @@ async function boot() {
         if (meta?.sheet) switchSource(meta.sheet.source, meta);
       }
       if (msg.method === "ui/resource-teardown") {
+        cad.cancel();
         ready = false;
         parent.postMessage({ jsonrpc: "2.0", id: msg.id, result: {} }, "*");
       }
@@ -1697,7 +1711,7 @@ async function poll() {
       await reload(scopes, mode, null, true, sheet.source, true);
     else if (disconnected) {
       status(hint);
-      if (isDrawing()) await cad.refresh();
+      if (isDrawing()) cad.refresh();
     }
     disconnected = false;
   } catch (e) {

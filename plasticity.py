@@ -4,6 +4,7 @@ import asyncio
 import atexit
 import hashlib
 import json
+import math
 import os
 import threading
 import tomllib
@@ -47,6 +48,71 @@ def parameters():
     return StdioServerParameters(command=command, args=[script, "--catalog=full"])
 
 
+def feature_span(tag, attrs):
+    """Conservative projected size in mm for one complete Plasticity SVG feature."""
+    if tag == "ellipse":
+        return 2 * max(float(attrs["rx"]), float(attrs["ry"]))
+    if tag == "polyline":
+        text = attrs["points"]
+    else:
+        text = attrs["d"]
+        tokens = text.split()
+        if len(tokens) == 11 and tokens[0] == "M" and tokens[3] == "A":
+            # Major arcs can have endpoints arbitrarily close to each other.
+            lo, hi = sorted(map(float, tokens[4:6]))
+            chord = math.hypot(
+                float(tokens[1]) - float(tokens[9]), float(tokens[2]) - float(tokens[10])
+            )
+            if lo <= 0:
+                return chord
+            diameter = max(2 * hi, chord)
+            return diameter if tokens[7] == "1" else min(diameter, chord * hi / lo)
+        # Absolute Béziers lie inside their control hull. Unknown commands stay visible.
+        text = text.translate(str.maketrans("MLQC", "    "))
+    try:
+        points = list(map(float, text.replace(",", " ").split()))
+    except ValueError:
+        return None
+    if len(points) < 4 or len(points) % 2:
+        return None
+    x, y = points[::2], points[1::2]
+    return max(max(x) - min(x), max(y) - min(y))
+
+
+def drawing_layers(group):
+    # Half-octave buckets keep the number of per-frame decisions independent of
+    # edge count. Retain each analytic command so zoom never needs another export.
+    layers = {"visible": {}, "hidden": {}}
+    for el in group:
+        tag = el.tag.removeprefix(SVG)
+        if tag not in SHAPES:
+            continue
+        attrs = {k: el.attrib[k] for k in SHAPES[tag] if k in el.attrib}
+        span = feature_span(tag, attrs)
+        key = math.ceil(2 * math.log2(span)) if span and span > 0 and math.isfinite(span) else None
+        paths, others = layers[el.attrib["class"]].setdefault(key, ([], []))
+        if tag == "polyline":
+            paths.append("M" + attrs["points"])
+        elif tag == "path" and attrs["d"].startswith("M"):
+            paths.append(attrs["d"])
+        else:
+            others.append(ET.Element(tag, attrs))
+
+    result = {}
+    for layer, buckets in layers.items():
+        output = []
+        for key, (paths, others) in buckets.items():
+            node = ET.Element("g")
+            if key is not None:
+                node.set("data-span", str(2 ** (key / 2)))
+            node.extend(others)
+            for i in range(0, len(paths), 256):
+                ET.SubElement(node, "path", d=" ".join(paths[i : i + 256]))
+            output.append(ET.tostring(node, encoding="unicode"))
+        result[layer] = "".join(output)
+    return result
+
+
 def drawing(path, info):
     # Only accept native drawing primitives. No styles, links or scripts from the file.
     root = ET.parse(path).getroot()
@@ -61,22 +127,15 @@ def drawing(path, info):
             raise ValueError(f"Missing Plasticity projection: {name}")
         width, height = sizes[name]
         y = info["heightMm"] - margin - height
-        layers = {"visible": [], "hidden": []}
-        for el in group:
-            tag = el.tag.removeprefix(SVG)
-            if tag not in SHAPES:
-                continue
-            attrs = {k: el.attrib[k] for k in SHAPES[tag] if k in el.attrib}
-            layers[el.attrib["class"]].append(
-                ET.tostring(ET.Element(tag, attrs), encoding="unicode")
-            )
+        layers = drawing_layers(group)
         if not layers["visible"] or min(width, height) <= 0:
             raise ValueError(f"Empty Plasticity projection: {name}")
         result[name] = {
             "sizeMm": [width, height],
+            "features": len(group),
             "box": [left, y, width, height],
             "transform": group.attrib["transform"],
-            **{k: "".join(v) for k, v in layers.items()},
+            **layers,
         }
         left += width + 2 * margin
     return result
@@ -98,7 +157,9 @@ def signature(state, bodies, ids):
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
-async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mode="isolate"):
+async def snapshot(
+    call, body_ids, known_revision, kind="drawing", scopes=(), mode="isolate", expected_scene=""
+):
     state = await call("native_status")
     if not state.get("connected"):
         await call("native_connect")
@@ -112,6 +173,10 @@ async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mo
         if b["type"] == "Solid" or (kind != "drawing" and b["type"] == "Sheet")
     ]
     filters = sorted(body_ids) if kind == "drawing" else []
+    if kind != "check":
+        scene = signature(state, [b for b in bodies if b["type"] == "Solid"], [])
+        if expected_scene and scene != expected_scene:
+            return {"busy": True, "stale": True, "revision": known_revision}
     groups = []
     if kind in ("model", "check"):
         references = (await call("list_reference_meshes"))["meshes"]
@@ -167,6 +232,7 @@ async def snapshot(call, body_ids, known_revision, kind="drawing", scopes=(), mo
             return await native_geometry(parameters(), target, bodies)
 
         sheet = await solid_sheet(call, data, list(scopes), mode, read_geometry)
+        sheet["drawingRevision"] = scene
         after = await call("native_status")
         if after.get("busy") or signature(after, [bodies, groups], filters) != revision:
             return {"busy": True, "revision": known_revision}
@@ -246,7 +312,15 @@ class Bridge:
                 if not future.done():
                     future.set_exception(RuntimeError(f"Plasticity MCP: {exc}"))
 
-    def capture(self, body_ids=None, known_revision="", kind="drawing", scopes=(), mode="isolate"):
+    def capture(
+        self,
+        body_ids=None,
+        known_revision="",
+        kind="drawing",
+        scopes=(),
+        mode="isolate",
+        expected_scene="",
+    ):
         ids = body_ids if body_ids is not None else []
         if not isinstance(ids, list) or any(type(i) != int or i < 0 for i in ids):
             raise ValueError("Expected non-negative Plasticity body IDs")
@@ -260,7 +334,8 @@ class Bridge:
                 self.ready.wait()
             future = Future()
             self.loop.call_soon_threadsafe(
-                self.requests.put_nowait, (future, (ids, known_revision, kind, scopes, mode))
+                self.requests.put_nowait,
+                (future, (ids, known_revision, kind, scopes, mode, expected_scene)),
             )
             try:
                 return future.result(timeout=48)

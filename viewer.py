@@ -11,6 +11,7 @@ from threading import Lock
 from urllib.parse import urlencode
 
 from context import Sheet, collect, export, preview, revision
+from linework import drawings
 from plasticity import bridge
 from review import ROOT, mesh_detail
 
@@ -87,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
                     else {"revision": revision()}
                 )
             elif self.path == "/plasticity_capture":
-                result = bridge.capture(args["body_ids"], args.get("known_revision", ""))
+                result = drawings.request(**args)
             elif self.path == "/geometry":
                 with LOCK:
                     result = {"items": mesh_detail(args["items"])}
