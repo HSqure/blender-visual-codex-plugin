@@ -140,14 +140,22 @@ class AppFrame(unittest.TestCase):
         self.assertEqual(items.count(), 2)
         frame.locator(".treeitem").nth(1).locator(".disclosure").click()
         self.assertEqual(items.last.text_content(), "Cup")
-        self.assertEqual(items.last.locator("..").bounding_box()["height"], 28)
+
+        # ResizeObserver can replace virtual rows between resolving a handle and
+        # measuring it. Read the live row in a single browser evaluation.
+        def row_height():
+            return frame.evaluate(
+                "document.querySelector('#rows .treeitem:last-child').getBoundingClientRect().height"
+            )
+
+        self.assertEqual(row_height(), 28)
         frame.evaluate("""() => {
           sheet.source = 'blender';
           document.body.classList.remove('plasticity');
           buildTree(true);
         }""")
         self.assertEqual(items.last.text_content(), "#20 · Cup")
-        self.assertEqual(items.last.locator("..").bounding_box()["height"], 19)
+        self.assertEqual(row_height(), 19)
 
     def test_retry_after_failed_switch_targets_plasticity(self):
         self.page.wait_for_function("calls.length === 1")
