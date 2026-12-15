@@ -1656,7 +1656,7 @@ async function boot() {
     });
     const init = await rpc("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "blender-visual", version: "1.3.0" },
+      appInfo: { name: "blender-visual", version: "1.4.0" },
       appCapabilities: { availableDisplayModes: ["fullscreen", "inline"] },
     });
     const caps = init.hostCapabilities;

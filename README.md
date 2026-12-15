@@ -1,6 +1,6 @@
 # Blender Visual for Codex
 
-**简体中文** · [English](README.en.md) · [Windows 预构建包（1.3.0）](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.3.0/blender-visual-codex-plugin-1.3.0-windows.zip) · [版本与校验值](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.3.0)
+**简体中文** · [English](README.en.md) · [Windows 预构建包（1.4.0）](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.4.0/blender-visual-codex-plugin-1.4.0-windows.zip) · [版本与校验值](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.4.0)
 
 ## 简介
 
@@ -10,6 +10,7 @@ Blender Visual 在 Codex 中显示 Blender 和 Plasticity 模型的顶视图、�
 
 | 版本 | 更新内容 |
 | --- | --- |
+| [1.4.0](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.4.0) | 工程线稿先显示快速预览，再逐个视口加载原生矢量图。线稿按缩放比例增减细节（LOD），大装配改用压缩分块传输，避免整包返回时超时。 |
 | [1.3.0](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.3.0) | Plasticity 支持参考网格和工程分组，实体视图增加冷暖光、原生边线和紫色选中高亮。大网格分块加载，修复切换失败后重试目标错误、同一模型重复采集时批注误过期的问题。 |
 | [1.2.0](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0) | 支持 Plasticity 和工程线稿，增加轴测图、透视切换和右侧组件列表。双击零件可在四个视口中定位。Codex 可在后台检查模型并刷新现有窗口。 |
 
@@ -17,9 +18,9 @@ Blender Visual 在 Codex 中显示 Blender 和 Plasticity 模型的顶视图、�
 
 ### Blender
 
-在右侧列表中选中前支架，四个视口会同时高亮该零件。
+在组件列表中选中 `01A · Split ankle cup`，四个视口会用橙色高亮机械足的踝座。下方的 Plasticity 示例使用同一套零件。
 
-![Blender 四视图中的滚轮支架](docs/review-zh.png)
+![Blender 四视图中的机械足和踝座](docs/review-zh.png)
 
 ### Plasticity
 
@@ -30,6 +31,14 @@ Blender Visual 在 Codex 中显示 Blender 和 Plasticity 模型的顶视图、�
 双击列表中的零件，四个视口会分别定位。滚轮只缩放鼠标所在的视口。
 
 ![Plasticity 机械足四视图及六个工程分组](docs/plasticity-four-zh.png)
+
+### 工程线稿
+
+打开右下角的「工程线稿」后，查看器先用已加载的几何显示快速预览。下图关闭了隐藏线。原生线稿就绪后，各视口的「预览」会换成毫米尺寸。
+
+![机械足的工程线稿快速预览，隐藏线已关闭](docs/plasticity-drawing-zh.png)
+
+放大一个视口，可以看到更多短边和小孔，其他视口的细节保持不变。查看器会复用已经收到的矢量数据，缩放时无需重新出图。
 
 ## 插件组成
 
@@ -61,7 +70,7 @@ MCP for Blender 的服务端口具有脚本执行权限，应当仅供本机访�
 
 安装前需要准备 [Codex CLI](https://developers.openai.com/codex/cli/)、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和 Python 3.11+。
 
-下载并解压 [Windows 预构建包](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.3.0/blender-visual-codex-plugin-1.3.0-windows.zip)，在包含 `install.ps1` 的目录中打开 PowerShell。也可以克隆本仓库或[下载当前源码](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip)后解压，源码安装还需要 Node.js 22 和 npm。两种安装方式均执行以下命令。
+下载并解压 [Windows 预构建包](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.4.0/blender-visual-codex-plugin-1.4.0-windows.zip)，在包含 `install.ps1` 的目录中打开 PowerShell。也可以克隆本仓库或[下载当前源码](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip)后解压，源码安装还需要 Node.js 22 和 npm。两种安装方式均执行以下命令。
 
 ```powershell
 .\install.ps1
@@ -80,9 +89,9 @@ codex mcp list
 2. 在视口或场景树中选中需要审阅的零件，将鼠标移至正视图并按 `F` 定位。通过 **框注** 工具选取需要讨论的区域，在右侧面板填写设计意图。如果只需要指出某个具体位置，可以使用 **标点** 工具。
 3. 完成标注后点击 **附加到对话**。如果当前界面显示的是 **复制审阅引用**，则需要将复制的引用粘贴到本机的 Codex 对话中，再提出具体的设计问题，例如：
 
-> 请查看 1 号框。保持轴心位置不变，前支架能加宽多少才不会碰到两侧的螺栓？
+> 请看 1 号框。如果加大踝座杯口的圆角，哪些位置需要检查装配间隙？
 
-![在正视图框选前支架，右侧注明保持轴心位置不变](docs/note-zh.png)
+![在正视图框选踝座杯口，右侧注明加大杯口圆角](docs/note-zh.png)
 
 4. 模型修改后，可以点击 **刷新** 或让 Codex 更新当前视图。场景版本变化后，原批注的文字保留在右侧历史记录中，并标记为已过期。如需引用新的位置，请重新标注。
 

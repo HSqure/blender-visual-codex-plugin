@@ -1,6 +1,6 @@
 # Blender Visual for Codex
 
-[简体中文](README.md) · **English** · [Windows ZIP (1.3.0)](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.3.0/blender-visual-codex-plugin-1.3.0-windows.zip) · [Release and checksums](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.3.0)
+[简体中文](README.md) · **English** · [Windows ZIP (1.4.0)](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.4.0/blender-visual-codex-plugin-1.4.0-windows.zip) · [Release and checksums](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.4.0)
 
 ## Introduction
 
@@ -10,6 +10,7 @@ Blender Visual displays top, front, right and isometric views of Blender and Pla
 
 | Version | Changes |
 | --- | --- |
+| [1.4.0](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.4.0) | Engineering drawings open with a quick preview. Native vectors load one view at a time. Detail adjusts to each view’s zoom level (LOD). Compressed chunks avoid timeouts on large drawing transfers. |
 | [1.3.0](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.3.0) | Plasticity now displays reference meshes and the document’s folder tree. Solid views use warm and cool lighting, native edges and purple selection. Large meshes load in chunks. Retries keep the requested source, and retessellation alone no longer expires annotations. |
 | [1.2.0](https://github.com/HSqure/blender-visual-codex-plugin/releases/tag/v1.2.0) | Added Plasticity support, engineering drawings, an isometric view, perspective mode and a resizable component list. Double-click a part to frame it in all four views. Codex can inspect models in the background and refresh an existing viewer. |
 
@@ -17,9 +18,9 @@ Blender Visual displays top, front, right and isometric views of Blender and Pla
 
 ### Blender
 
-Selecting the front support in the component list highlights it in all four views.
+Select `01A · Split ankle cup` in the component list. The ankle cup turns orange in all four views. The Plasticity examples below use the same mechanical foot.
 
-![Roller assembly in Blender mode](docs/review-en.png)
+![Mechanical foot with the ankle cup selected in Blender](docs/review-en.png)
 
 ### Plasticity
 
@@ -30,6 +31,14 @@ This mechanical foot has 27 solids. Expand **Ankle carrier** in the sidebar and 
 Double-click a part in the list to frame it in all four views. The mouse wheel zooms only the view under the pointer.
 
 ![Four views of the mechanical foot and its six Plasticity folders](docs/plasticity-four-en.png)
+
+### Engineering drawings
+
+Switch to **Drawing** at the bottom right. The viewer uses the loaded geometry for a quick preview, shown here with hidden lines off. As each native drawing arrives, dimensions in millimeters replace the **Preview** label.
+
+![Quick preview of the mechanical foot with hidden lines off](docs/plasticity-drawing-en.png)
+
+Zoom in to reveal short edges and small holes in one view. The other views keep their current detail. Zooming reuses the vector data already received.
 
 ## Components
 
@@ -61,7 +70,7 @@ Start Plasticity with `native_launch` and check the connection with `native_conn
 
 Install [Codex CLI](https://developers.openai.com/codex/cli/), [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.11+. Building from source also requires Node.js 22 and npm.
 
-Extract the [Windows package](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.3.0/blender-visual-codex-plugin-1.3.0-windows.zip). To build from source instead, clone this repository or extract the [source archive](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip). Open PowerShell in the folder containing `install.ps1` and run the following commands.
+Extract the [Windows package](https://github.com/HSqure/blender-visual-codex-plugin/releases/download/v1.4.0/blender-visual-codex-plugin-1.4.0-windows.zip). To build from source instead, clone this repository or extract the [source archive](https://github.com/HSqure/blender-visual-codex-plugin/archive/refs/heads/main.zip). Open PowerShell in the folder containing `install.ps1` and run the following commands.
 
 ```powershell
 .\install.ps1
@@ -78,9 +87,9 @@ The installer registers the local marketplace `blender-visual-local` and stores 
 2. Select a part in a viewport or the scene tree. Move the pointer over the front view and press `F` to frame it. Use **Box** to outline a region or **Pin** to mark a point. Write a note next to the numbered annotation.
 3. Choose **Attach to chat**. If you see **Copy reference**, paste the reference into Codex on the same machine and add your question.
 
-> Look at box 1. With the axle center fixed, how much wider can the front support be before it touches the bolts on either side?
+> Look at box 1. If we increase the fillet radius around the ankle cup rim, where should we check clearance?
 
-![Box 1 marks the front support and the note asks to keep the axle center fixed](docs/note-en.png)
+![Box 1 marks the ankle cup rim for a larger fillet](docs/note-en.png)
 
 4. After editing the model, click **Refresh** or ask Codex to update the views. When the scene changes, previous notes remain in the history as expired entries. Mark the new location before referring to it again.
 
